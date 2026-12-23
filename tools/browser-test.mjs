@@ -2,9 +2,9 @@
 // Drives headless Chrome through the DevTools protocol: loads the page, clicks start, seeks to each time, screenshots the canvas, prints console errors.
 import { spawn } from 'child_process'; import fs from 'fs';
 const url = process.argv[2] || 'http://localhost:18077/index.html';
-const times = (process.argv[3] || '5').split(',').map(Number); const prefix = process.argv[4] || '/tmp/shot';
+const times = (process.argv[3] || '5').split(',').map(Number); const prefix = process.argv[4] || process.env.HOME + '/tmp/claude/shot';
 const port = 9300 + Math.floor(Math.random() * 500);
-const chrome = spawn('google-chrome', ['--headless=new', '--no-sandbox', '--disable-gpu', '--autoplay-policy=no-user-gesture-required', '--window-size=1100,900', `--remote-debugging-port=${port}`, '--user-data-dir=/tmp/chrome-prof-' + port, 'about:blank'], { stdio: 'ignore' });
+const chrome = spawn('google-chrome', ['--headless=new', '--no-sandbox', '--disable-gpu', '--autoplay-policy=no-user-gesture-required', '--window-size=1100,900', `--remote-debugging-port=${port}`, '--user-data-dir=' + process.env.HOME + '/tmp/claude/chrome-prof-' + port, 'about:blank'], { stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let tabs; for (let i = 0; i < 50; i++) { try { tabs = await (await fetch(`http://localhost:${port}/json`)).json(); if (tabs.length) break; } catch {} await sleep(200); }
 const ws = new WebSocket(tabs.find((t) => t.type === 'page').webSocketDebuggerUrl); await new Promise((r) => (ws.onopen = r));
