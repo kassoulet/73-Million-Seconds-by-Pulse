@@ -98,6 +98,7 @@ the documentation format used in `docs/notes/`.
   non-commercial study of the original code.
 - Music: `tour2.xm`, played with [chiptune3](https://github.com/DrSnuggles/chiptune)
   / libopenmpt.
+- **Firefox: picture slightly early.** Reading the browser's `AudioContext.outputLatency` can freeze the page for good in Firefox (seen on other demos with the same kind of player, cause unknown), so since 2026-12-24 the player does not read it there and the picture runs ahead of the sound by the output delay, which is not measured. Headless Firefox, load + Play + seek: 0 of 10 loads froze with the read, 0 of 15 without it.
 - This JavaScript port and the reverse-engineering notes: non-commercial, for study.
 
 ## Write-ups on the site

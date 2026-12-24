@@ -95,13 +95,16 @@ function ui() {
 }
 
 let lastHud = 0;
+// reading outputLatency can freeze the page for good in Firefox, so it is not read there; the picture is then early by that (unmeasured) delay
+const FIREFOX = /firefox/i.test(navigator.userAgent);
+const latency = () => (ctxA ? (!FIREFOX && ctxA.outputLatency || 0) + (ctxA.baseLatency || 0) : 0);
 function frame() {
   requestAnimationFrame(frame);
   if (!eng || !started) return;
   let t = curT();
   if (!silent && playing && lastPos) { // keep the visual clock locked to the module clock
     const age = now() - lastPos.at;
-    const a = lastPos.pos + age - (ctxA ? (ctxA.outputLatency || 0) + (ctxA.baseLatency || 0) : 0);
+    const a = lastPos.pos + age - latency();
     if (age > 0.5) { /* stale (just resumed) */ } else if (Math.abs(a - t) > 0.12) { setT(a); t = a; } else { setT(t + (a - t) * 0.1); t = curT(); }
   }
   if (t >= eng.endTime) { end(); return; }
