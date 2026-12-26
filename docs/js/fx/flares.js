@@ -95,13 +95,14 @@ function sceneOf(ctx, ev, name) {
   if (!s) {
     const [file, speed, off] = (se.groups[2] || '').trim().split(/\s+/);
     // ponytail: the shared parser (scene3d.js) would be used here when it exposes lights/cameras per frame
-    s = { exp: parseUexp(ctx.assets.bin(file.toLowerCase())), speed: parseFloat(speed), offset: parseFloat(off || '0'), start: se.t0, ev: se };
+    s = { exp: parseUexp(ctx.assets.bin(file.toLowerCase())), speed: parseFloat(speed), offset: parseFloat(off || '0'), start: null, ev: se };
     sceneCache.set(se, s);
   }
   return s;
 }
 /** animation time of the scene at the current frame, as in the render function 0x4fa0 (loops when past the end). */
 function sceneTime(ctx, s) {
+  if (s.start === null) s.start = s.ev.t0;
   let f = (ctx.frame - s.start) * s.speed * 0.01;
   if (f >= s.exp.length - 0.5) { s.start = ctx.frame; f = 0; }
   return f + s.offset;
@@ -183,11 +184,10 @@ FX.register('setupflares', {
     seed = SEED0; // (deterministic restart of the demo's rand() stream; see SEED0)
     const m = /^\s*(\S+)\s+(.+?)\s*$/.exec(params);
     if (!m) throw new Error('SetupFlares: Params error');
-    return { scene: m[1], expr: compileExpr(m[2]), start: null, value: 0 };
+    return { scene: m[1], expr: compileExpr(m[2]), value: 0 };
   },
   run(st, ev, ctx) {
-    if (st.start === null) st.start = ctx.frame;
-    st.value = st.expr(ctx.frame - st.start);
+    st.value = st.expr(ev.local);
     (ctx.flareScale || (ctx.flareScale = {}))[st.scene] = st.value;
   },
 });
@@ -214,7 +214,8 @@ FX.register('flareparticles', {
     s.part = new Float32Array(s.n * 9); // x y z vx vy vz age life1 life2  (36 bytes per particle in the original)
     return s;
   },
-  run(s, ev, ctx) {
+  skip(s, ev, ctx) { if (ev.end > ctx.drawFrom) this.run(s, ev, ctx, false); },   // the particles' motion depends on every picture since the event began
+  run(s, ev, ctx, draw = true) {
     const out = ev.outputs[0] || ev.inputs[0];
     const sw = out.w, sh = out.h, dst = out.data, part = s.part, n = s.n;
     const fov = s.sc.exp.cam.fov;
@@ -262,6 +263,7 @@ FX.register('flareparticles', {
         } else {
           part[b] += part[b + 3] * dt; part[b + 1] += part[b + 4] * dt; part[b + 2] += part[b + 5] * dt;
         }
+        if (!draw) continue;
         const age = part[b + 6], l1 = part[b + 7], l2 = part[b + 8];
         let size, inten;
         if (age > l1) { const t = f32((age - l1) / l2); size = f32((s.p38 - s.p34) * t + s.p34); inten = f32((s.p44 - s.p40) * t + s.p40); }

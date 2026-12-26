@@ -2,6 +2,13 @@
 import { Buf, FX, compileExpr } from './core.js';
 import { timeOf } from './xmtime.js';
 
+// The original draws in a free loop: no wait for the retrace, no frame limiter (main loop 0x364, present 0x749d).  Its only video
+// mode is 320x200 (VBE), scanned like mode 13h: 800 x 449 dots at 25.175 MHz.  Picture k of the port is the one the original draws
+// when its loop runs once per refresh, at k / PICTURE_RATE seconds; what a picture looks like depends on k only.
+export const PICTURE_RATE = 25175000 / (800 * 449);       // 70.086 Hz
+export const pictureAt = (t) => Math.floor(t * PICTURE_RATE + 1e-6);
+const CARRY_STEP = 4;                                     // see _goto
+
 export const Hooks = { loadScene: null, loadAnim: null }; // set by 3D / anim modules
 
 /** Parse script.unr. Lines may start with "<order> <row>" (new time) or continue the previous time. */
@@ -34,9 +41,25 @@ export class Engine {
     this.cmdTimes = this.cmds.map((c) => timeOf(timeline, c.order, c.row));
     const endCmd = this.cmds.findIndex((c) => c.cmd === 'theend');
     this.endTime = endCmd >= 0 ? this.cmdTimes[endCmd] : timeline.duration;
+    this.lastPicture = pictureAt(this.endTime - 1e-3); this.gaps = this._gaps();
+    this.carry = assets.bin('carry.bin') || new Uint8Array(4 * (this.lastPicture / CARRY_STEP + 1 | 0));
     this.reset();
   }
+  /** [from, to] in pictures: stretches where no event draws a new SCREEN (all deleted, or only a fade of SCREEN onto itself left). */
+  _gaps() {
+    const live = new Map(), out = []; let open = -1;
+    this.cmds.forEach((c, i) => {
+      const a = c.rest.split(/\s+/), k = Math.ceil(this.cmdTimes[i] * PICTURE_RATE - 1e-6);
+      if (c.cmd === 'addevent') live.set(a[0] + a[2] + i, a[0] + ' ' + a[2].toLowerCase());
+      else if (c.cmd === 'deleteevent') { for (const [key, n] of live) if (n === a[0] + ' ' + a[1].toLowerCase()) { live.delete(key); break; } }
+      if (i + 1 < this.cmds.length && this.cmdTimes[i + 1] === this.cmdTimes[i]) return;   // the group is not complete yet
+      if (live.size <= 1) { if (open < 0) open = k; } else if (open >= 0) { out.push([open, k - 1]); open = -1; }
+    });
+    return out;
+  }
   reset() {
+    for (const n in FX.registry) if (FX.registry[n].reset) FX.registry[n].reset();   // state the original keeps in globals
+    this.rate = PICTURE_RATE; this.k = -1;                                                                      // last picture done
     this.bufs = Object.create(null); this.events = []; this.next = 0; this.seq = 0;
     this.scenes = Object.create(null); this.anims = Object.create(null);
     this.ctx = {
@@ -50,10 +73,17 @@ export class Engine {
   /** Execute all script commands due at time t (seconds). */
   _exec(t) {
     while (this.next < this.cmds.length && this.cmdTimes[this.next] <= t + 1e-9) {
-      const i = this.next++; this._run(this.cmds[i], this.cmdTimes[i]);
+      const i = this.next++; this._run(this.cmds[i], i);
     }
   }
-  _run(c, tc) {
+  /** picture at which the event added by command i is deleted */
+  _endOf(i, layer, name) {
+    for (let j = i + 1; j < this.cmds.length; j++) if (this.cmds[j].cmd === 'deleteevent') {
+      const a = this.cmds[j].rest.split(/\s+/); if (a[0] === layer && a[1].toLowerCase() === name.toLowerCase()) return Math.ceil(this.cmdTimes[j] * PICTURE_RATE - 1e-6);
+    }
+    return Infinity;
+  }
+  _run(c, i) {
     const ctx = this.ctx, a = c.rest.split(/\s+/);
     switch (c.cmd) {
       case 'createbuffer': { // name w h bpp [file]
@@ -69,7 +99,7 @@ export class Engine {
       case 'addevent': {
         const m = /^(\d+)\s+(\S+)\s+(\S+)\s*(.*)$/.exec(c.rest);
         const g = groups(m[4]); const impl = FX.get(m[2]);
-        const ev = { layer: +m[1], type: m[2].toLowerCase(), name: m[3], seq: this.seq++, t0: tc * 100,
+        const ev = { layer: +m[1], type: m[2].toLowerCase(), name: m[3], seq: this.seq++, t0: null, end: this._endOf(i, m[1], m[3]),
           inputs: this._bl(g[0]), outputs: this._bl(g[1]), groups: g, impl, state: null, suppressed: false, local: 0 };
         if (!impl) { ev.missing = true; if (!Engine.warned[ev.type]) { Engine.warned[ev.type] = 1; console.warn('missing effect', ev.type); } }
         else ev.state = impl.init ? impl.init(g[2] || '', ev, ctx) : null;
@@ -110,24 +140,45 @@ export class Engine {
     else if (b.bpp === 16) for (let i = 0; i < b.data.length; i++) { const p = im.rgb[i]; b.data[i] = ((p >> 8) & 0xf800) | ((p >> 5) & 0x7e0) | ((p >> 3) & 31); }
   }
 
-  /** Run one frame at music time t (seconds). Returns the SCREEN buffer. */
-  update(t) {
-    const ctx = this.ctx; ctx.time = t; ctx.frame = t * 100;
+  /** One turn of the original's main loop at music time t (seconds). Returns the SCREEN buffer.
+   *  quiet: nothing is drawn, only the state that the next pictures depend on is brought forward (the effects' `skip`). */
+  update(t, quiet = false) {
+    const ctx = this.ctx; ctx.time = t;
+    ctx.frame = Math.fround(Math.floor(t * 65536) * 100 / 65536);      // 0x2d38: the player's 16.16 clock -> centiseconds, float32 at 0xbcec8
     this._exec(t);
     for (const ev of this.events) {
       if (ev.suppressed || !ev.impl || !ev.impl.run) continue;
-      ev.local = ctx.frame - ev.t0;
-      ev.impl.run(ev.state, ev, ctx);
+      if (ev.t0 === null) ev.t0 = ctx.frame;                           // `Frame` counts from the first run, not from addEvent (e.g. 0x11674)
+      ev.local = Math.fround(ctx.frame - ev.t0);
+      if (!quiet) ev.impl.run(ev.state, ev, ctx); else if (ev.impl.skip) ev.impl.skip(ev.state, ev, ctx);
     }
     return this.bufs.SCREEN;
   }
-  /** Jump to time t: rebuild state by replaying the script, with a short warm-up for feedback effects. */
-  seek(t, warm = 1.5, fps = 30) {
-    this.reset();
-    const from = Math.max(0, t - warm);
-    this._exec(from - 1e-6 > 0 ? from - 1e-6 : 0);
-    for (let tt = from; tt < t; tt += 1 / fps) this.update(tt);
-    return this.update(t);
+  /** Bring SCREEN to picture k, playing every picture since the last one, so that k alone decides what is shown.
+   *  Far ahead (the computer was busy) the pictures in between are not drawn; far ahead or backwards by a jump: seekPicture. */
+  picture(k) {
+    if (k === this.k) return this.bufs.SCREEN;
+    if (k < this.k || k - this.k > 70) return this.seekPicture(k);
+    return this._goto(k, k - this.k <= 6);
   }
+  /** Jump: replay the script from the start up to picture k (tools/seektest.mjs compares with playing). */
+  seekPicture(k) { this.reset(); return this._goto(k); }
+  /** Bring everything that moves forward to picture k without drawing, then draw the last 2 to 5 pictures: a scene shows the mesh
+   *  that displace247 / marchingcubes made for the picture before, and the 8 bit lowpass starts from 4 bytes that the picture
+   *  before left in its scratch row.  Those 4 bytes never forget their past, so they are kept in a table: assets/carry.bin, the
+   *  bytes after every CARRY_STEP-th picture of an uninterrupted run (tools/mkcarry.mjs). */
+  _goto(k, all = false) {
+    let from = k - 1; for (const [a, b] of this.gaps) if (k >= a && k <= b) from = a - 2;   // nothing new is drawn there: the last picture stays
+    const j = Math.floor((from - 1) / CARRY_STEP), lowpass = FX.get('lowpass');
+    from = all || j < 0 ? this.k + 1 : Math.max(this.k + 1, j * CARRY_STEP + 1);
+    this.ctx.drawFrom = from;
+    while (this.k < k) {
+      this.k++;
+      if (!all && this.k === from && j >= 0 && from === j * CARRY_STEP + 1) lowpass.carry.set(this.carry.subarray(j * 4, j * 4 + 4));
+      this.ctx.drawNext = this.k === from - 1; this.update(this.k / PICTURE_RATE, this.k < from);
+    }
+    return this.bufs.SCREEN;
+  }
+  seek(t) { return this.seekPicture(Math.max(0, Math.min(pictureAt(t), this.lastPicture))); }
 }
 Engine.warned = {};

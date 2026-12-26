@@ -47,10 +47,71 @@ re/                         reverse-engineering notes and tools
   ds.py fx.py xref.py       disassembly / effect lookup / xref helpers
   emucore.py boot.py harness.py   Unicorn environment to call original functions
   golden.py                 headless render of the original engine (reference frames)
-tools/                      render.mjs, mkraw.py, ppm2png.py, cmp.py, mkmanifest.mjs, browser-test.mjs
+tools/                      render.mjs, cmp-rate.mjs, seektest.mjs, fftest.mjs, mkcarry.mjs, mkraw.py, ppm2png.py, cmp.py, mkmanifest.mjs, browser-test.mjs
 73MS.EXE 73MIL.SEC 73MS.NFO original (unmodified) demo files
 ENGINE.md                   the port's engine contract / contributor guide
 ```
+
+## Picture rate, and what is exact / what is not
+
+**One rate: 70.086 pictures/s.** The original has no frame limiter: in 12 turns of its main loop it makes no port access and no video BIOS call, so it neither waits for the
+retrace nor for a timer. Its video mode is 320x200 in 16 bit (VBE 0x410e in the emulator's list), and 320x200 is scanned like mode 13h: 25.175 MHz / (800 x 449) = 70.086 Hz.
+That refresh is an assumption (nothing in the program sets it). The port draws picture `k` at `k / 70.086` s; what a picture shows depends on `k` only, not on the screen.
+A 60 Hz screen skips some pictures. Before 2026-12-26 the player drew one picture per screen refresh.
+
+**What goes per picture in the original**, and so follows the 70 Hz rate here: the decay of the blur kick (x0.8 per picture, `0x1bc30`), the trail of `echo`
+(`0xb363f`), the respawn order of the particles, a scene's restart at its first picture past the end, meshes shown one picture late. Compared with a 60 Hz screen before, the kicks and trails
+are 14 % shorter in seconds. Nothing *moves* per picture, so no speed is held by choice.
+
+**Jumps show the same picture as playing**: `node tools/seektest.mjs` plays all 18335 pictures, then jumps to 506 of them: 0 differing; and an irregular screen
+(1 to 6 pictures per refresh): 7503 shown, 0 differing. Slowest jump 588 ms in node (picture 9412), mean 62 ms. The 8 bit lowpass keeps 4 bytes that never forget their past; they come from the table
+`docs/assets/carry.bin` (`node tools/mkcarry.mjs`, to be run again after any change of a picture; then `seektest`).
+
+**Against the original**, run in the emulator on the same picture grid (`re/golden_rate.py`, then `tools/cmp-rate.mjs`):
+
+```sh
+cd re && python3 golden_rate.py ~/tmp/claude/r73 70.0863 r6.0:40 r17.12:1040 r26.0:70     # windows as order.row:pictures
+node tools/cmp-rate.mjs ~/tmp/claude/r73/r6.0 ~/tmp/claude/r73/r17.12
+```
+
+| window (order.row) | first picture | pictures | exact | mean error /255 | pixels within 8 levels |
+|---|---|---|---|---|---|
+| 0.0 | 0 | 60 | 1 | 2.304 | 96.56 % |
+| 1.30 | 638 | 70 | 0 | 16.881 | 17.29 % |
+| 3.5 | 1277 | 90 | 0 | 53.402 | 17.41 % |
+| 3.50 | 1655 | 60 | 0 | 45.629 | 10.20 % |
+| 5.0 | 2311 | 60 | 0 | 14.512 | 26.56 % |
+| 40.19 s | 2815 | 50 | 13 | 4.052 | 78.08 % |
+| 6.0 | 2850 | 40 | 36 | 0.275 | 98.50 % |
+| 7.0 | 3388 | 60 | 5 | 2.156 | 90.49 % |
+| 8.0 | 3926 | 40 | 0 | 13.891 | 41.29 % |
+| 9.36 | 4363 | 110 | 0 | 16.802 | 36.53 % |
+| 11.50 | 5558 | 90 | 82 | 0.015 | 100.00 % |
+| 12.20 | 5844 | 50 | 0 | 37.386 | 5.00 % |
+| 12.60 | 6180 | 160 | 2 | 4.067 | 90.67 % |
+| 15.16 | 7425 | 110 | 0 | 3.076 | 95.91 % |
+| 17.0 | 8367 | 50 | 0 | 12.388 | 80.85 % |
+| 17.12 | 8468 | 1040 | 41 | 0.365 | 99.42 % |
+| 22.50 | 11479 | 110 | 24 | 1.856 | 89.86 % |
+| 24.0 | 12135 | 50 | 0 | 8.315 | 44.31 % |
+| 25.0 | 12673 | 50 | 0 | 17.466 | 44.60 % |
+| 26.0 | 13211 | 70 | 34 | 0.073 | 99.77 % |
+| 28.30 | 14540 | 40 | 0 | 42.352 | 50.15 % |
+| 29.0 | 14826 | 70 | 18 | 0.128 | 99.31 % |
+| 30.0 | 15364 | 40 | 0 | 0.005 | 99.99 % |
+| 31.30 | 16155 | 40 | 0 | 0.008 | 99.99 % |
+| 32.0 | 16441 | 90 | 2 | 3.676 | 94.89 % |
+| 34.30 | 17770 | 40 | 0 | 48.700 | 34.67 % |
+
+So the port is **not** pixel exact: the 2D scenes are close, several 3D scenes are far off (light beams too bright, vertex and texture differences), and that is
+older than the rate change. The change made most windows better, because an event's time now starts at its first picture as in the original (30.0: mean error 32.3 -> 0.005, 31.30: 16.3 -> 0.008, 25.0: 50.1 -> 17.5)
+and a triangle crossing the camera plane is clipped (40.19 s: 47.4 -> 4.1). Five got slightly worse: 15.16 (2.935 -> 3.076), 17.0 (12.276 -> 12.388), 8.0 (13.874 -> 13.891), 9.36 (16.777 -> 16.802), 34.30 (48.438 -> 48.700).
+In 29.0 fewer pictures are exact (26 -> 18 of 70) while the mean error fell (0.226 -> 0.128).
+The `echo` buffer itself (SCREEN8, `BUF=4`) equals the original's in 230 of 240 pictures from 17.12. The blur kick equals the original's in 257 of 260 pictures from 9.36 (largest difference 0.0001).
+Not compared: every picture outside these windows (2740 of 18335 were).
+
+**In Firefox** (headless, muted, on this machine with a load of 5; `node tools/fftest.mjs 60`, `node tools/fftest.mjs 144`): at 60 Hz 60 new pictures/s at 12 of 14 places tried, 59.2 at 125 s and 54.8 at 195 s (11 ms per picture there, a few of 46 ms); on a simulated 144 Hz screen 70 new pictures/s at the four heaviest places. 2.4 to 11 ms per picture, slowest jump 129 ms.
+The music's position and the picture stay within 10 ms of each other as the player reports it (the audio output delay is not included, see below). Not checked: Chrome, full screen, the sound (never listened to).
 
 ## CRT option
 
@@ -69,7 +130,7 @@ Render the port headlessly at a given time (needs the raw assets built once):
 
 ```sh
 python3 tools/mkraw.py                       # requires Pillow, builds build/raw
-node tools/render.mjs 30 out.ppm --warm=1.5  # render port at t=30s, warm up for feedback
+node tools/render.mjs 30 out.ppm              # the picture shown at t=30s
 python3 tools/ppm2png.py out.ppm out.png
 ```
 

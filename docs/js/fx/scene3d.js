@@ -216,11 +216,12 @@ export function renderScene(ctx, scene, buf, flagBeams) {
     for (let t = 0; t < nt; t++) cnt[1 + (((zmax - key[t]) * scale) | 0)]++;       // bucket 0 = farthest
     for (let i = 0; i < 1024; i++) cnt[i + 1] += cnt[i];
     for (let t = 0; t < nt; t++) ord[cnt[((zmax - key[t]) * scale) | 0]++] = t;
+    let texOf = null, tex = null;
     for (let k = 0; k < nt; k++) {
       const t = ord[k], a = m.indices[t * 3], b = m.indices[t * 3 + 1], c = m.indices[t * 3 + 2];
       const sf = m.surfaces[m.tsurf[t]] || m.surfaces[0]; const alpha = sf.opacity;
       if (rn.cz[a] <= NEAR || rn.cz[b] <= NEAR || rn.cz[c] <= NEAR) continue; // ponytail: no near-plane clipping of textured triangles
-      const tex = getTex(ctx, sf.texture || 'echo.png', bpp);
+      if (sf !== texOf) { texOf = sf; tex = getTex(ctx, sf.texture || 'echo.png', bpp); }
       if (sf.mode === 3 && m.uv) { // shading mode 3: plain texture mapping with the vertex uv of the object (vol.lwe); mode 4 = environment map
         const uv = m.uv, ua = uv[a * 2] * 255, va_ = uv[a * 2 + 1] * 255 - 1, ub = uv[b * 2] * 255, vb = uv[b * 2 + 1] * 255 - 1, uc = uv[c * 2] * 255, vc = uv[c * 2 + 1] * 255 - 1;
         if (bpp === 32) triTex32(buf.data, W, H, tex, alpha, rn.sx[a], rn.sy[a], ua, va_, rn.sx[b], rn.sy[b], ub, vb, rn.sx[c], rn.sy[c], uc, vc);
@@ -236,7 +237,7 @@ export function renderScene(ctx, scene, buf, flagBeams) {
 // Shadow-volume "beams": for every triangle the three side quads of the prism extruded away from the light (v + (v-L)*9999) are
 // scan converted with the delta filler (+7 at the left edge, -7 at the right edge; prefix sum = `interpolator` effect).
 const EXT = 9999, BEAMK = 2; // prism quads are filled with weight 2 (golden SCREEN16 deltas are multiples of 2)
-const _ea = new Float64Array(3), _eb = new Float64Array(3), _ec = new Float64Array(3);
+const _ta = new Float64Array(3), _ea = new Float64Array(3), _eb = new Float64Array(3), _ec = new Float64Array(3);
 function beams(buf, scene, o, rn, L, W, H, hw, hh, zoom) {
   const m = o.mesh, I = m.indices, nt = I.length / 3, cx = rn.cx, cy = rn.cy, cz = rn.cz, dst = buf.data;
   const ex = (i, e) => { e[0] = cx[i] + (cx[i] - L[0]) * EXT; e[1] = cy[i] + (cy[i] - L[1]) * EXT; e[2] = cz[i] + (cz[i] - L[2]) * EXT; };
@@ -248,7 +249,8 @@ function beams(buf, scene, o, rn, L, W, H, hw, hh, zoom) {
       if (nx * cx[a] + ny * cy[a] + nz * cz[a] < 0) continue;
     }
     ex(a, _ea); ex(b, _eb); ex(c, _ec);
-    triDelta16(dst, W, H, 7, rn.sx[a], rn.sy[a], rn.sx[b], rn.sy[b], rn.sx[c], rn.sy[c]); // the object triangle itself (weight 7 with beams on)
+    if (cz[a] > NEAR && cz[b] > NEAR && cz[c] > NEAR) triDelta16(dst, W, H, 7, rn.sx[a], rn.sy[a], rn.sx[b], rn.sy[b], rn.sx[c], rn.sy[c]); // the object triangle itself (weight 7 with beams on)
+    else { _ta[0] = cx[c]; _ta[1] = cy[c]; _ta[2] = cz[c]; quad(dst, W, H, hw, hh, zoom, 7, cx[a], cy[a], cz[a], cx[b], cy[b], cz[b], _ta, _ta); } // partly behind the camera: clipped (a quad with two equal corners)
     quad(dst, W, H, hw, hh, zoom, BEAMK, cx[a], cy[a], cz[a], cx[b], cy[b], cz[b], _eb, _ea);
     quad(dst, W, H, hw, hh, zoom, BEAMK, cx[a], cy[a], cz[a], cx[c], cy[c], cz[c], _ec, _ea);
     quad(dst, W, H, hw, hh, zoom, BEAMK, cx[b], cy[b], cz[b], cx[c], cy[c], cz[c], _ec, _eb);
@@ -297,11 +299,15 @@ FX.register('scene', {
   },
   run(st, ev, ctx) {
     const s = st.scene; const buf = ev.outputs[0] || ev.inputs[0]; if (!buf) return;
-    let t = (ev.local - st.t0) * 0.01 * st.speed;
-    if (t >= s.duration - 0.5) { st.t0 = ev.local; t = 0; }
+    const t = this.skip(st, ev);
     s.width = buf.w; s.height = buf.h; s.evaluate(t + st.offset);
     if (!ctx.render) return;
     renderScene(ctx, s, buf, ctx.beams && s.flag === 'i');
+  },
+  skip(st, ev) {                                             // scene time; the loop restarts at the first picture past the end
+    let t = (ev.local - st.t0) * 0.01 * st.speed;
+    if (t >= st.scene.duration - 0.5) { st.t0 = ev.local; t = 0; }
+    return t;
   },
 });
 
@@ -325,4 +331,5 @@ FX.register('displace247', {
     for (let i = 0; i < n; i++) { const s = 1 + A * Math.sin(d[i] * freq + ph); o[i * 3] = r[i * 3] * s + c[0]; o[i * 3 + 1] = r[i * 3 + 1] * s + c[1]; o[i * 3 + 2] = r[i * 3 + 2] * s + c[2]; }
     const m = st.obj.mesh; m.positions = o; m.normals = computeNormals(o, m.indices, true);
   },
+  skip(st, ev, ctx) { if (ctx.drawNext) this.run(st, ev); },   // the scene event comes first: it shows the mesh made for the picture before
 });

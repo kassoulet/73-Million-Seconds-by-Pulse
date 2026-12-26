@@ -1,5 +1,5 @@
 // main.js - browser player for the JS port of "73 million seconds".
-import { Engine } from './engine.js';
+import { Engine, pictureAt } from './engine.js';
 import { xmTimeline, timeOf } from './xmtime.js';
 import { loadAssets } from './assets.js';
 import { ChiptuneJsPlayer } from '../vendor/chiptune3/chiptune3.js';
@@ -21,7 +21,7 @@ const img = g.createImageData(320, 200), px32 = new Uint32Array(img.data.buffer)
 const stage = $('stage');
 
 let eng = null, tl = null, xmData = null, chapters = [], player = null, ctxA = null;
-let playing = false, started = false, tBase = 0, tWall = 0, lastT = -1, lastPos = null, silent = true, muted = false;
+let playing = false, started = false, tBase = 0, tWall = 0, lastPos = null, silent = true, muted = false;
 let showHud = false;
 
 const now = () => performance.now() / 1000;
@@ -66,10 +66,10 @@ async function startAudio() {
   } catch (e) { console.warn('audio unavailable, running silent:', e); silent = true; }
 }
 
-function end() { playing = false; setT(0); eng.seek(0); present(eng.bufs.SCREEN); lastT = 0; ui(); status('end — press play to watch again'); if (player && !silent) { player.setPos(0); player.pause(); } }
+function end() { playing = false; setT(0); eng.seek(0); present(eng.bufs.SCREEN); ui(); status('end — press play to watch again'); if (player && !silent) { player.setPos(0); player.pause(); } }
 
 async function play() {
-  if (!started) { started = true; $('start').hidden = true; await startAudio(); setT(0); eng.seek(0); lastT = -1; }
+  if (!started) { started = true; $('start').hidden = true; await startAudio(); setT(0); eng.seek(0); }
   else if (!silent) player.unpause();
   setT(curT()); playing = true; ui();
 }
@@ -80,7 +80,7 @@ function seekTo(t) {
   const was = playing; setT(t);
   if (started && !silent) { player.setPos(t); lastPos = null; }
   $('busy').hidden = false;
-  setTimeout(() => { eng.seek(t); lastT = t; present(eng.bufs.SCREEN); $('busy').hidden = true; if (!was && started) { /* stay paused */ } }, 0);
+  setTimeout(() => { eng.seek(t); present(eng.bufs.SCREEN); $('busy').hidden = true; if (!was && started) { /* stay paused */ } }, 0);
 }
 function chapterIndex(t) { let k = 0; chapters.forEach((c, i) => { if (t >= c.t - 0.001) k = i; }); return k; }
 function step(dir) {
@@ -98,19 +98,24 @@ let lastHud = 0;
 // reading outputLatency can freeze the page for good in Firefox, so it is not read there; the picture is then early by that (unmeasured) delay
 const FIREFOX = /firefox/i.test(navigator.userAgent);
 const latency = () => (ctxA ? (!FIREFOX && ctxA.outputLatency || 0) + (ctxA.baseLatency || 0) : 0);
+/** Demo time of this refresh.  The computer's clock drives it (Firefox's audio clock moves in steps) and is pulled to the position
+ *  the music player reports, running at most 10% faster or slower: the time never goes back.  Off by more than 0.12 s: taken over. */
+function clock() {
+  const w = now(), t = curT(), dt = Math.min(w - tick, 0.1); tick = w;
+  if (silent || !playing || !lastPos || w - lastPos.at > 0.5) return t;   // no news (just resumed, or no sound)
+  const err = lastPos.pos + w - lastPos.at - latency() - t;
+  audioErr = err; setT(Math.abs(err) > 0.12 ? t + err : t + Math.max(-0.1 * dt, Math.min(0.1 * dt, err * dt * 6)));
+  return tBase;
+}
+let tick = 0, audioErr = 0;
 function frame() {
   requestAnimationFrame(frame);
   if (!eng || !started) return;
-  let t = curT();
-  if (!silent && playing && lastPos) { // keep the visual clock locked to the module clock
-    const age = now() - lastPos.at;
-    const a = lastPos.pos + age - latency();
-    if (age > 0.5) { /* stale (just resumed) */ } else if (Math.abs(a - t) > 0.12) { setT(a); t = a; } else { setT(t + (a - t) * 0.1); t = curT(); }
-  }
+  const t = clock();
   if (t >= eng.endTime) { end(); return; }
-  if (playing) {
-    if (lastT < 0 || t < lastT - 1e-6 || t - lastT > 1.0) { eng.seek(t); } else eng.update(t);
-    lastT = t; present(eng.bufs.SCREEN);
+  if (playing) { // the picture depends on the demo time only: a fast screen shows some twice, a slow one skips some
+    let p = pictureAt(t); if (p < eng.k && p > eng.k - 35) p = eng.k;
+    if (p !== eng.k) { eng.picture(Math.min(p, eng.lastPicture)); present(eng.bufs.SCREEN); }
   }
   const k = chapterIndex(t);
   $('time').textContent = fmt(t) + ' / ' + fmt(eng.endTime);
@@ -183,4 +188,4 @@ addEventListener('keydown', (e) => {
 });
 document.querySelectorAll('[data-chapter]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); const i = +a.dataset.chapter; if (!started) play().then(() => seekTo(chapters[i].t)); else seekTo(chapters[i].t); stage.scrollIntoView({ behavior: 'smooth', block: 'center' }); }));
 
-boot().then(() => { requestAnimationFrame(frame); window.demo = { eng, seekTo, chapters, get tl() { return tl; } }; }).catch((e) => { console.error(e); status('error: ' + e.message); });
+boot().then(() => { requestAnimationFrame(frame); window.demo = { eng, seekTo, chapters, time: curT, audioError: () => audioErr, get tl() { return tl; } }; }).catch((e) => { console.error(e); status('error: ' + e.message); });

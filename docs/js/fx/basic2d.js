@@ -12,6 +12,8 @@ function bytes(a) {
   if (!v) { v = new Uint8Array(a.buffer, a.byteOffset, a.byteLength); _views.set(a, v); }
   return v;
 }
+const _dwords = new WeakMap();
+function dwords(a) { let v = _dwords.get(a); if (!v) { v = new Int32Array(a.buffer, a.byteOffset, a.byteLength >> 2); _dwords.set(a, v); } return v; }
 /** x87 FISTP after the engine's "ftol" helper (0x1ed6a): rounding mode forced to truncation. */
 const ftol = Math.trunc;
 
@@ -28,6 +30,8 @@ export function blitBuf(src, dst) {
 // ASSUMPTION: 8 bit = grey ramp, 32->8 = luma.  Same-depth blits are exact memcpy.
 function convert(src, dst) {
   const n = src.w * src.h, s = src.data, d = dst.data, sb = src.bpp, db = dst.bpp;
+  if (sb === 32 && db === 8) { for (let i = 0; i < n; i++) { const c = s[i]; d[i] = (((c >> 16) & 255) * 77 + ((c >> 8) & 255) * 151 + (c & 255) * 28) >> 8; } return; }
+  if (sb === 8 && db === 32) { for (let i = 0; i < n; i++) d[i] = Math.imul(s[i], 0x10101); return; }
   const rgb = (i) => sb === 32 ? s[i] : sb === 8 ? s[i] * 0x10101 : (((s[i] & 0xf800) << 8) | ((s[i] & 0x7e0) << 5) | ((s[i] & 31) << 3));
   for (let i = 0; i < n; i++) {
     const c = rgb(i);
@@ -147,10 +151,14 @@ FX.register('blend', {
       for (let k = 0; k < n32; k++) { const v = Bb[k] & 0xffffff; O[k] = v === key ? A[k] : v; }
       return;
     }
+    if (mode === 1 || mode === 3) { // paddusb / psubusb on 4 bytes at a time: add or subtract the low 7 bits, then mend bit 7 and saturate
+      const A = dwords(a.data), Bb = dwords(b.data), O = dwords(o.data), L = 0x7f7f7f7f, M = 0x80808080 | 0;
+      if (mode === 1) for (let k = 0; k < n32; k++) { const x = A[k], y = Bb[k], s = (x & L) + (y & L) | 0, c = ((x & y) | ((x | y) & s)) & M; O[k] = (s ^ ((x ^ y) & M)) | ((c << 1) - (c >>> 7)) | c; }
+      else for (let k = 0; k < n32; k++) { const x = A[k], y = Bb[k], s = (x | M) - (y & L) | 0, c = ((x & ~y) | (~(x ^ y) & s)) & M; O[k] = (s ^ ((x ^ ~y) & M)) & (((c << 1) - (c >>> 7)) | c); }
+      return;
+    }
     const s0 = bytes(a.data), s1 = bytes(b.data), d = bytes(o.data), n = (a.w * a.h * a.bpp) >> 3;
-    if (mode === 1) for (let k = 0; k < n; k++) { const v = s0[k] + s1[k]; d[k] = v > 255 ? 255 : v; }
-    else if (mode === 3) for (let k = 0; k < n; k++) { const v = s0[k] - s1[k]; d[k] = v < 0 ? 0 : v; }
-    else if (mode === 11) for (let k = 0; k < n; k++) { let v = s0[k] + s1[k]; if (v > 255) v = 255; v += v; d[k] = v > 255 ? 255 : v; }
+    if (mode === 11) for (let k = 0; k < n; k++) { let v = s0[k] + s1[k]; if (v > 255) v = 255; v += v; d[k] = v > 255 ? 255 : v; }
     else if (mode === 33) d.fill(0, 0, n);
   },
 });
@@ -179,22 +187,43 @@ FX.register('interpolator', {
 // The original's backward pass reads one pixel (32 bit) / four pixels (8 bit) past the end of the temp
 // row, which shifts the filtered image left by 1 / 4 pixels; the temp buffer is shared, we keep it too.
 // ---------------------------------------------------------------------------------------------
-const TMP = new Uint8Array(0x800); // the asm module's scratch row at 0xb3e38
+// Written here row by row with one pass over all columns at a time (the results are the same as column by column).  What
+// survives of the scratch row is its bytes 320..323, which the next 8 bit pass reads: the forward values of the last column
+// filtered before, 80 rows down.  They are kept in `carry` (state from the previous picture).
+const TMP = new Uint8Array(0x800); // the asm module's scratch row at 0xb3e38 (row passes only)
+const carry = new Uint8Array(4);
 
-function vpass(db, off0, stride, n, a) { // 4 byte lanes, n rows, in place (0xb4838 / 0xb48d8)
-  for (let k = 0; k < 4; k++) {
-    let y = db[off0 + k]; TMP[k] = y;
-    for (let r = 1, p = off0 + stride + k; r < n; r++, p += stride) { y += ((db[p] - y) * a) >> 7; TMP[4 * r + k] = y; }
-    let z = y;
-    for (let r = n - 1, p = off0 + stride * (n - 1) + k; r >= 0; r--, p -= stride) { z += ((TMP[4 * r + k] - z) * a) >> 7; db[p] = z; }
+const FWD = new Uint8Array(200 * 1280), ACC = new Int32Array(1280);
+function vpass(db, n, h, a) { // n bytes per row, h rows, in place (0xb4838)
+  const F = FWD, A = ACC;
+  for (let i = 0; i < n; i++) F[i] = A[i] = db[i];
+  for (let r = 1, p = n; r < h; r++) for (let i = 0; i < n; i++, p++) { const y = A[i]; F[p] = A[i] = y + (Math.imul(db[p] - y, a) >> 7); }
+  for (let r = h - 1; r >= 0; r--) for (let i = 0, p = r * n; i < n; i++, p++) { const z = A[i]; db[p] = A[i] = z + (Math.imul(F[p] - z, a) >> 7); }
+  for (let k = 0; k < 4; k++) carry[k] = F[80 * n + n - 4 + k];
+}
+// 32 bit: the 4th byte of a pixel is 0 in every buffer the script filters, so only blue, green and red are worked out
+function vpass32(db, n, h, a) { // 0xb48d8
+  const F = FWD, A = ACC;
+  for (let i = 0; i < n; i++) F[i] = A[i] = db[i];
+  for (let r = 1, p = n; r < h; r++) for (let i = 0; i < n; i += 4, p += 4) {
+    const b = A[i], g = A[i + 1], c = A[i + 2];
+    F[p] = A[i] = b + (Math.imul(db[p] - b, a) >> 7); F[p + 1] = A[i + 1] = g + (Math.imul(db[p + 1] - g, a) >> 7); F[p + 2] = A[i + 2] = c + (Math.imul(db[p + 2] - c, a) >> 7);
   }
+  for (let r = h - 1; r >= 0; r--) for (let i = 0, p = r * n; i < n; i += 4, p += 4) {
+    const b = A[i], g = A[i + 1], c = A[i + 2];
+    db[p] = A[i] = b + (Math.imul(F[p] - b, a) >> 7); db[p + 1] = A[i + 1] = g + (Math.imul(F[p + 1] - g, a) >> 7); db[p + 2] = A[i + 2] = c + (Math.imul(F[p + 2] - c, a) >> 7);
+  }
+  for (let k = 0; k < 3; k++) carry[k] = F[80 * n + n - 4 + k]; carry[3] = 0;
 }
 function hrow32(sb, so, db, dobase, w, a) { // 0xb4978
-  for (let k = 0; k < 4; k++) {
-    let y = sb[so + k]; TMP[k] = y;
-    for (let i = 1; i < w; i++) { y += ((sb[so + 4 * i + k] - y) * a) >> 7; TMP[4 * i + k] = y; }
-    let z = y; // backward pass starts one dword too far: TMP[w] is whatever follows the row (0)
-    for (let j = w - 1; j >= 0; j--) { z += ((TMP[4 * (j + 1) + k] - z) * a) >> 7; db[dobase + 4 * j + k] = z; }
+  const T = TMP, n = w * 4; let b = sb[so], g = sb[so + 1], r = sb[so + 2];
+  T[0] = b; T[1] = g; T[2] = r;
+  for (let i = 4, p = so + 4; i < n; i += 4, p += 4) {
+    T[i] = b += Math.imul(sb[p] - b, a) >> 7; T[i + 1] = g += Math.imul(sb[p + 1] - g, a) >> 7; T[i + 2] = r += Math.imul(sb[p + 2] - r, a) >> 7;
+  }
+  // backward pass starts one dword too far: TMP[w] is whatever follows the row (0)
+  for (let i = n, p = dobase + n - 4; i > 0; i -= 4, p -= 4) {
+    db[p] = b += Math.imul(T[i] - b, a) >> 7; db[p + 1] = g += Math.imul(T[i + 1] - g, a) >> 7; db[p + 2] = r += Math.imul(T[i + 2] - r, a) >> 7; db[p + 3] = 0;
   }
 }
 function hrow8(sb, so, db, dobase, w, T) { // 0xb4a1c
@@ -207,6 +236,7 @@ function hrow8(sb, so, db, dobase, w, T) { // 0xb4a1c
 
 FX.register('lowpass', {
   init(params) { return { fn: compileExpr(params.trim()), T: new Int8Array(512), lastS: NaN }; },
+  carry, reset() { TMP.fill(0); carry.fill(0); },
   run(st, ev) {
     const i = ev.inputs[0], o = ev.outputs[0];
     const s = f32(st.fn(ev.local)), a = ftol(s * 128);
@@ -215,12 +245,13 @@ FX.register('lowpass', {
     if (i.bpp === 8) {
       if (s !== st.lastS) { st.lastS = s; for (let k = 0; k < 512; k++) st.T[k] = ftol((k - 256) * s); } // 0x12117 loop
       const sb = i.data, db = o.data;
+      TMP.set(carry, 320);
       for (let y = 0; y < h; y++) hrow8(sb, y * w, db, y * w, w, st.T);
-      for (let x = 0; x < w; x += 4) vpass(db, x, w, h, a);
+      vpass(db, w, h, a);
     } else if (i.bpp === 32) {
       const sb = bytes(i.data), db = bytes(o.data);
       for (let y = 0; y < h; y++) hrow32(sb, y * w * 4, db, y * w * 4, w, a);
-      for (let x = 0; x < w; x++) vpass(db, x * 4, w * 4, h, a);
+      vpass32(db, w * 4, h, a);
     } else console.warn('lowpass: unsupported depth', i.bpp);
   },
 });

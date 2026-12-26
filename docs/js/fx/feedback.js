@@ -65,16 +65,16 @@ FX.register('radialblur', {
       work: { xt: new Int32Array(320), yt: new Int32Array(200), att: new Uint8Array(256) } };
   },
   run(st, ev, ctx) {
-    if (st.frame0 === undefined) st.frame0 = f32(ctx.frame);
-    const F = f32(f32(ctx.frame) - st.frame0);                                       // Frame = time since the first run (float32 like the original)
+    const F = ev.local;                                                              // Frame = time since the first run (float32 like the original)
     const out = ev.outputs[0] || ev.inputs[0];
     const cx = st.fx(F), cy = st.fy(F), step = st.fa(F);
     let strength = st.fs(F);
     // `controlfloat v` (script) writes the global at 0x11802c, and radialblur is its only reader: while it is > 0 it
     // REPLACES the strength expression and then decays by 0.8 on every call (a beat "kick" that fades out).
-    if (ctx.control > 0) { strength = ctx.control; ctx.control = f32(ctx.control * 0.8); }
+    if (ctx.control > 0) { strength = ctx.control; this.skip(st, ev, ctx); }
     radialBlurKernel(out.data, cx, cy, strength, step, st.work);
   },
+  skip(st, ev, ctx) { if (ctx.control > 0) ctx.control = f32(ctx.control * 0.8); },
 });
 
 // ------------------------------------------------------------------------------------------------
@@ -108,6 +108,10 @@ FX.register('echo', {
   },
   run(st, ev, ctx) {
     const atom = ev.inputs[0], out = ev.outputs[0]; if (!atom || !out) return;
+    this.step(st, atom, ctx); out.data.set(st.b);
+  },
+  skip(st, ev, ctx) { if (ev.end > ctx.drawFrom) this.step(st, ev.inputs[0], ctx); },   // the echo buffer remembers every picture since the event began
+  step(st, atom, ctx) {
     const T = f32(ctx.frame) * 0.04;
     const ofs = 6144 + 256 * (Math.ceil(32 * Math.cos(T)) + Math.ceil(4 * Math.sin(T))) + Math.ceil(32 * Math.sin(T)) + Math.ceil(8 * Math.cos(T));
     const src = st.b, dst = st.a, { warp, xt, yt, att } = st, A = atom.data, W = 320, H = 200;
@@ -119,7 +123,7 @@ FX.register('echo', {
         dst[i] = v > 255 ? 255 : v;
       }
     }
-    out.data.set(dst); st.a = src; st.b = dst;          // ping-pong
+    st.a = src; st.b = dst;          // ping-pong
   },
 });
 
@@ -135,15 +139,14 @@ FX.register('echo', {
 FX.register('playrgbani', {
   init(params, ev, ctx) {
     const t = params.trim().split(/\s+/);
-    const st = { name: t[0], w: +t[1], h: +t[2], yofs: +t[3], first: +t[4], last: +t[5], loop: +t[6], fps: f32(parseFloat(t[7])), t0: null,
+    const st = { name: t[0], w: +t[1], h: +t[2], yofs: +t[3], first: +t[4], last: +t[5], loop: +t[6], fps: f32(parseFloat(t[7])),
       tabA: new Uint8Array(256), tabB: new Uint8Array(256), sheet: null };
     try { st.sheet = ctx.assets.image('nebar_sheet.png'); } catch (e) { console.warn('playrgbani: nebar_sheet.png missing'); }
     return st;
   },
   run(st, ev, ctx) {
     const out = ev.outputs[0]; if (!out || !st.sheet) return;
-    const fr0 = f32(ctx.frame); if (st.t0 === null) st.t0 = fr0;
-    let f = f32(f32(f32(fr0 - st.t0) / 100) * st.fps);                    // frames elapsed
+    let f = f32(f32(ev.local / 100) * st.fps);                    // frames elapsed
     const last = st.last;
     const fix = (v) => (last < v ? (st.loop ? v % last : last) : v);     // 0x4f58c = fmod
     f = f32(fix(f));
@@ -181,18 +184,15 @@ FX.register('reebok', {
   init(params, ev, ctx) {
     const out = ev.outputs[0];
     const tex = ctx.assets.idx(params.trim().split(/\s+/)[0]).data;
-    return { w: out.w, h: out.h, gw: ((out.w / 8) | 0) + 1, gh: ((out.h / 8) | 0) + 1, tex, t0: null, prev: 0,
+    return { w: out.w, h: out.h, gw: ((out.w / 8) | 0) + 1, gh: ((out.h / 8) | 0) + 1, tex, prev: 0,
       ph: Float32Array.from(SIXTH), tbl: new Uint8Array(256),
       rowA: new Int32Array(2 * 64), rowB: new Int32Array(2 * 64) };
   },
   run(st, ev, ctx) {
     const out = ev.outputs[0]; if (!out) return;
-    const fr = f32(ctx.frame); if (st.t0 === null) st.t0 = fr;
-    let e = f32(f32(fr - st.t0) * 0.6);
+    this.skip(st, ev);
+    const e = f32(ev.local * 0.6);
     const a = f32(e * 0.006);
-    const de = f32(e - st.prev);
-    for (let i = 0; i < 6; i++) { let p = f32(st.ph[i] - de); if (p < 0) p = f32(p + 256); st.ph[i] = p; }
-    st.prev = f32(st.prev + de);
     const W = st.w, D = out.data, tex = st.tex, tbl = st.tbl;
     const cellsX = W >> 3, cellsY = out.h >> 3, sa = f32(Math.sin(a)), ca = f32(Math.cos(a));
     const cxg = f32(st.gw * 0.5), cyg = f32(st.gh * 0.5), kx = f32(320 / st.w), ky = f32(200 / st.h);
@@ -220,8 +220,14 @@ FX.register('reebok', {
       }
     }
   },
+  skip(st, ev) {                                        // the six layers' phases, moved by the time since the last picture
+    const de = f32(f32(ev.local * 0.6) - st.prev);
+    for (let i = 0; i < 6; i++) { let p = f32(st.ph[i] - de); if (p < 0) p = f32(p + 256); st.ph[i] = p; }
+    st.prev = f32(st.prev + de);
+  },
 });
 
+const MSB = 0x80000000 | 0;
 // 8x8 cell filler (0x59244). T = top corner row, Bt = bottom corner row (arrays of [u,v] int32 pairs), j = cell column.
 function cell(D, dst, W, T, Bt, j, tex, tbl) {
   const tl = 2 * j, tr = tl + 2;
@@ -231,18 +237,18 @@ function cell(D, dst, W, T, Bt, j, tex, tbl) {
   const ddu = ((((Bt[tr] - Bt[tl]) >> 3) - du) >> 3), ddv = ((((Bt[tr + 1] - Bt[tl + 1]) >> 3) - dv) >> 3);
   for (let r = 0; r < 8; r++) {
     let bl = (u0 >> 16) & 255, bh = (v0 >> 16) & 255;
-    let esi = (u0 << 16) >>> 0, ebp = (v0 << 16) >>> 0;
-    const ecxHi = (du << 16) >>> 0;                     // ecx = du<<16 | cl (cl = last written pixel)
+    let esi = u0 << 16, ebp = v0 << 16;
+    const ecxHi = du << 16;                             // ecx = du<<16 | cl (cl = last written pixel)
     const dl = (du >> 16) & 255, dh = (dv >> 16) & 255;
-    const edx = (((dv << 16) >>> 0) | (dh << 8) | dl) >>> 0;
-    let cl = 0, texel = tex[(bh << 8) | bl], p = dst + r * W;
-    for (let k = 0; k < 8; k++, p++) {
-      let s = esi + ecxHi + cl; esi = s >>> 0; const c1 = s > 0xffffffff ? 1 : 0;
+    const edx = (dv << 16) | (dh << 8) | dl;
+    let cl = 0, texel = tex[(bh << 8) | bl];
+    for (let p = dst + r * W, e = p + 8; p < e; p++) {
+      const s = (esi + (ecxHi | cl)) | 0, c1 = (s ^ MSB) < (esi ^ MSB) ? 1 : 0; esi = s;   // carry of the 32 bit addition: unsigned "result < operand"
       bl = (bl + dl + c1) & 255;
-      const al = tbl[texel], old = D[p];
-      s = ebp + edx; ebp = s >>> 0; const c2 = s > 0xffffffff ? 1 : 0;
+      const sum = tbl[texel] + D[p];
+      const s2 = (ebp + edx) | 0, c2 = (s2 ^ MSB) < (ebp ^ MSB) ? 1 : 0; ebp = s2;
       bh = (bh + dh + c2) & 255;
-      const sum = al + old; cl = sum > 255 ? 255 : sum;
+      cl = sum > 255 ? 255 : sum;
       texel = tex[(bh << 8) | bl];
       D[p] = cl;
     }
@@ -284,12 +290,11 @@ FX.register('parasite', {
       const ang = f32(f32(1 - L * 0.00390625) * 1.570795), c = Math.cos(ang);
       g[L] = c * c * c * 0.015625;
     }
-    return { t0: null, rgb: img.rgb, g, chan: new Uint8Array(256 * 256), have: new Uint8Array(256), X: new Int32Array(17) };
+    return { rgb: img.rgb, g, chan: new Uint8Array(256 * 256), have: new Uint8Array(256), X: new Int32Array(17) };
   },
   run(st, ev, ctx) {
     const out = ev.outputs[0]; if (!out) return;
-    const fr = f32(ctx.frame); if (st.t0 === null) st.t0 = fr;
-    const e = f32(f32(fr - st.t0) * 0.01), { K1, K2, K4 } = parTabs, X = st.X, D = out.data, rgb = st.rgb;
+    const e = f32(ev.local * 0.01), { K1, K2, K4 } = parTabs, X = st.X, D = out.data, rgb = st.rgb;
     const base = ftol(e * 40.0);
     const chan = (L) => {                       // 256-entry channel -> byte table for brightness level L (lazy)
       const o = L << 8;
@@ -403,8 +408,10 @@ export function drawTri(v1, v2, v3, ctx) {
 
 // ---- rasteriser (0x8985d): sub-pixel accurate scanline triangle, u/z v/z 1/z interpolated, texel lookup every pixel
 // with a perspective correction every 8 pixels.  Globals of the original (0xcedb4 .. 0xcef14) are kept as locals.
+const RND = 6755399441055744;                                  // 1.5*2^52: x + RND - RND rounds |x| < 2^51 to the nearest even integer
 const rpw = (x) => { // "fadd 1.5*2^60; fstp qword; low dword": x87 rounds to 1/8 (64 bit mantissa) then to a multiple of 256
-  const r1 = rint(x * 8) / 8; return rint(r1 / 256) | 0; };
+  if (!(x < 1e14 && x > -1e14)) return rint(rint(x * 8) / 8 / 256) | 0;
+  return (((x * 8 + RND) - RND) * (1 / 2048) + RND) - RND | 0; };
 const INV8 = [0, 1, 0.5, f32(1 / 3), 0.25, f32(0.2), f32(1 / 6), f32(1 / 7)];   // table 0xced90 (entry 0 is 0)
 const rv = [new Vtx(), new Vtx(), new Vtx(), new Vtx()];                         // copies of the three vertices + the pseudo vertex 0xcedfc
 function edgeSetup(E, Tsx, osx, osy, F, T, withAttr, G) {          // 0x89665 (attributes) / 0x8982d (x only)
@@ -423,7 +430,7 @@ function edgeSetup(E, Tsx, osx, osy, F, T, withAttr, G) {          // 0x89665 (a
 }
 const eL = {}, eR = {};
 function rasterTri(p8, pC, p10, ctx) {
-  const screen = ctx.screen, tex = ctx.tex, SW = 320;
+  const screen = ctx.screen, tex = ctx.tex;
   let esi = rv[0].copy(p8), edi = rv[1].copy(pC), ebx = rv[2].copy(p10);
   for (const v of [esi, edi, ebx]) {                         // perspective projection (see SCR_C14/18) and u/z, v/z, 1/z
     const rz = 16777216 / v.f[2];
@@ -435,7 +442,7 @@ function rasterTri(p8, pC, p10, ctx) {
   let t;
   if (esi.s[1] > edi.s[1]) { t = esi; esi = edi; edi = t; }
   if (edi.s[1] > ebx.s[1]) { t = edi; edi = ebx; ebx = t; if (esi.s[1] > edi.s[1]) { t = esi; esi = edi; edi = t; } }
-  let rowBase = (esi.s[1] >> 16) * SW;
+  let rowBase = (esi.s[1] >> 16) * 320;
   // absolute mid vertex (pseudo vertex 0xcedfc) and bottom y
   const M = { z: edi.f[2], sx: edi.s[0], sy: edi.s[1], u: edi.f[3], v: edi.f[4] }, botY = ebx.s[1];
   const rel = (a, b) => { a.s[0] = (a.s[0] - b.s[0]) | 0; a.s[1] = (a.s[1] - b.s[1]) | 0; a.f[2] = a.f[2] - b.f[2]; a.f[3] = a.f[3] - b.f[3]; a.f[4] = a.f[4] - b.f[4]; };
@@ -471,15 +478,7 @@ function rasterTri(p8, pC, p10, ctx) {
     }
   }
   for (;;) {
-    let y = yStart >> 16, rows = Math.min(yEnd >> 16, 200) - y;
-    while (rows > 0) {
-      if (y >= 0) drawRow();
-      // 0x8a14f: step the edges to the next scanline
-      const nx = (eL.x + eL.si) | 0, carry = ((nx & 0xffff) < (eL.si & 0xffff)) ? 1 : 0;
-      eL.x = nx; eR.x = (eR.x + eR.si) | 0;
-      eL.cu = f32(eL.cu + (carry ? eL.su2 : eL.su)); eL.cv = f32(eL.cv + (carry ? eL.sv2 : eL.sv)); eL.cz = f32(eL.cz + (carry ? eL.sz2 : eL.sz));
-      rowBase += SW; y++; rows--;
-    }
+    rowBase = scanRows(screen, tex, G, g8u, g8v, g8z, yStart, yEnd, rowBase);
     if (seg2 === 0) break;
     // second segment: bottom relative to the mid vertex, new short edge starting at the mid vertex
     rel(ebx, edi); F = Fm; if (ebx.s[1] === 0) return;
@@ -487,45 +486,44 @@ function rasterTri(p8, pC, p10, ctx) {
     else edgeSetup(eL, M.sx, ebx.s[0], ebx.s[1], F, MID, true, G);
     seg2 = 0; yStart = M.sy; yEnd = botY;
   }
-  function drawRow() {
-    let L = eL.x >> 16, R = eR.x >> 16;
+}
+/** the scanlines yStart..yEnd (16.16) between the edges eL and eR, which are left where the next segment starts; returns the next row's offset */
+function scanRows(screen, tex, G, g8u, g8v, g8z, yStart, yEnd, rowBase) {
+  const { gxu, gxv, gxz } = G, lsi = eL.si, rsi = eR.si, { su, su2, sv, sv2, sz, sz2 } = eL;
+  let lx = eL.x, rx = eR.x, cu = eL.cu, cv = eL.cv, cz = eL.cz, y = yStart >> 16;
+  for (let rows = Math.min(yEnd >> 16, 200) - y; rows > 0; rows--, y++) {
+    let L = lx >> 16, R = rx >> 16;
     if (R > 320) R = 320;
     if (L < 0) L = 0;                                       // (the original does not advance the attributes here)
-    const cnt = R - L; if (cnt <= 0) return;
-    const R0 = 1 / eL.cz, n = cnt - 1, m = n & 7;
-    let groups = n >> 3, pos = rowBase + L + m;
-    let Zm = f32(eL.cz + m * G.gxz), Um = f32(eL.cu + m * G.gxu), Vm = f32(eL.cv + m * G.gxv);
-    const u0 = eL.cu * R0, v0 = eL.cv * R0, u0f = f32(u0), v0f = f32(v0);
-    const Us = rpw(u0), Vs = rpw(v0);
-    let R1 = 1 / Zm;
-    const um = Um * R1, vm = Vm * R1;
-    let prevU = rpw(um), prevV = rpw(vm);
-    const stepV = rpw((vm - v0f) * INV8[m]), stepU = rpw((um - u0f) * INV8[m]);
-    Um = f32(Um + g8u); Vm = f32(Vm + g8v); Zm = f32(Zm + g8z);
-    let Rr = 1 / Zm;
-    let eax = (((stepU << 16) | (stepV & 0xffff)) >>> 0);
-    let b = (((Us << 16) | (Vs & 0xffff)) >>> 0);
-    let q = pos - m;
-    for (let i = 0; i <= m; i++, q++) {
-      const edx = ((b >>> 24) | (((b >>> 8) & 255) << 8));
-      b = (b + eax) >>> 0;
-      screen[q] = (screen[q] + tex[edx]) & 255;
-    }
-    q = pos + 1;
-    while (groups-- > 0) {
-      const UE = rpw(Um * Rr), VE = rpw(Vm * Rr);
-      Um = f32(Um + g8u); Vm = f32(Vm + g8v); Zm = f32(Zm + g8z); Rr = 1 / Zm;
-      const du = (UE - prevU) | 0, dv = (VE - prevV) | 0;
-      b = (((prevU << 16) | (prevV & 0xffff)) >>> 0);
-      eax = ((((du >> 3) << 16) | ((dv >> 3) & 0xffff)) >>> 0);
-      prevU = UE; prevV = VE;
-      for (let i = 0; i < 8; i++, q++) {
-        b = (b + eax) >>> 0;
-        const edx = ((b >>> 24) | (((b >>> 8) & 255) << 8));
-        screen[q] = (screen[q] + tex[edx]) & 255;
+    if (y >= 0 && R > L) {
+      const R0 = 1 / cz, n = R - L - 1, m = n & 7;
+      let q = (rowBase + L) | 0;
+      let Zm = f32(cz + m * gxz), Um = f32(cu + m * gxu), Vm = f32(cv + m * gxv);
+      const u0 = cu * R0, v0 = cv * R0, R1 = 1 / Zm, um = Um * R1, vm = Vm * R1;
+      let prevU = rpw(um), prevV = rpw(vm);
+      const stepV = rpw((vm - f32(v0)) * INV8[m]), stepU = rpw((um - f32(u0)) * INV8[m]);
+      Um = f32(Um + g8u); Vm = f32(Vm + g8v); Zm = f32(Zm + g8z);
+      let Rr = 1 / Zm, eax = (stepU << 16) | (stepV & 0xffff), b = (rpw(u0) << 16) | (rpw(v0) & 0xffff);
+      for (const e = q + m; q <= e; q++) {                  // first 1..8 pixels, up to the 8 pixel grid from the right edge
+        screen[q] += tex[(b >>> 24) | (b & 0xff00)]; b = (b + eax) | 0;
+      }
+      for (let groups = n >> 3; groups > 0; groups--) {     // then groups of 8 with a perspective division each
+        const UE = rpw(Um * Rr), VE = rpw(Vm * Rr);
+        Um = f32(Um + g8u); Vm = f32(Vm + g8v); Zm = f32(Zm + g8z); Rr = 1 / Zm;
+        b = (prevU << 16) | (prevV & 0xffff);
+        eax = (((UE - prevU) >> 3) << 16) | (((VE - prevV) >> 3) & 0xffff);
+        prevU = UE; prevV = VE;
+        for (const e = q + 8; q < e; q++) { b = (b + eax) | 0; screen[q] += tex[(b >>> 24) | (b & 0xff00)]; }
       }
     }
+    // 0x8a14f: step the edges to the next scanline
+    lx = (lx + lsi) | 0; rx = (rx + rsi) | 0;
+    if ((lx & 0xffff) < (lsi & 0xffff)) { cu = f32(cu + su2); cv = f32(cv + sv2); cz = f32(cz + sz2); }
+    else { cu = f32(cu + su); cv = f32(cv + sv); cz = f32(cz + sz); }
+    rowBase += 320;
   }
+  eL.x = lx; eR.x = rx; eL.cu = cu; eL.cv = cv; eL.cz = cz;
+  return rowBase;
 }
 
 // ================================================================================================
@@ -560,7 +558,9 @@ function mXform(m, vin, vout, n) {
 // ================================================================================================
 const lcgNext = (st) => { st.s = (Math.imul(st.s, 0x41c64e6d) + 0x3039) >>> 0; return (st.s >>> 16) & 0x7fff; };   // Watcom rand()
 /** 0x8b51c/0x8b380: 2500 soft round blobs (radius R, height A) added at random places of a 256x256 8 bit texture. */
+const blobs = new Map();
 function blobTexture(seed, R, A) {
+  if (blobs.has(seed)) return blobs.get(seed);
   const tex = new Uint8Array(65536), g = { s: seed >>> 0 };
   for (let n = 0; n < 2500; n++) {
     const be = lcgNext(g) % 255, ae = lcgNext(g) % 255;         // centre y, centre x
@@ -572,7 +572,7 @@ function blobTexture(seed, R, A) {
       tex[i] = v > 255 ? 255 : v;
     }
   }
-  return tex;
+  blobs.set(seed, tex); return tex;
 }
 /** 0x35e2c + 0x35e82: recursive glow smear, first along the rows then down the columns: out = sat(in + T[previous out]),
  *  T[k] = round(k * gain) (the table is built by accumulating `gain`, like the FPU loop). */
@@ -591,6 +591,8 @@ function smear(buf, gain) {
 // correct texture mapper into the 8 bit buffer; the texture is 2500 random soft blobs.  Afterwards the whole picture is
 // smeared (each pixel gets 0.65 x the already smeared pixel on its left, then above it) which gives the glow trails.
 // The expression is not used as a value: only its change since the previous frame (dt) matters.
+/** change of the event's expression since the last picture (float32) */
+const exprStep = (st, ev) => { const dt = f32(f32(st.expr(ev.local)) - st.prev); st.prev = f32(st.prev + dt); return dt; };
 const ECHO4_SEED = 1959454520;       // rand() state when the original built the texture (measured in the original run)
 function echo4Geometry() {
   const vin = new Float32Array(72 * 13), faces = [];
@@ -610,23 +612,23 @@ function echo4Geometry() {
 FX.register('echo4', {
   init(params) {
     const geo = echo4Geometry();
-    return { expr: compileExpr(params.trim().split(/\s+/)[0]), t0: null, prev: 0, A: 0, tex: blobTexture(ECHO4_SEED, 5, 6), geo,
+    return { expr: compileExpr(params.trim().split(/\s+/)[0]), prev: 0, A: 0, tex: blobTexture(ECHO4_SEED, 5, 6), geo,
       vout: new Float32Array(72 * 13), M: new Float32Array(12), verts: [new Vtx(), new Vtx(), new Vtx()] };
   },
   run(st, ev, ctx) {
     const out = ev.outputs[0]; if (!out || out.w !== 320 || out.h !== 200 || out.bpp !== 8) return;
-    const fr = f32(ctx.frame); if (st.t0 === null) st.t0 = fr;
-    const dt = f32(f32(st.expr(f32(fr - st.t0))) - st.prev); st.prev = f32(st.prev + dt);
-    echo4Frame(st, dt, out.data);
+    echo4Frame(st, exprStep(st, ev), out.data);
   },
+  skip(st, ev) { echo4Move(st, exprStep(st, ev)); },
+  reset() { SCROLL.a2c = 0; },
 });
+function echo4Move(st, dt) { st.A = f32(dt * 0.00225 + st.A); SCROLL.a2c = f32(dt * 3000 + SCROLL.a2c); }   // rotation angle and texture scroll
 export function echo4Frame(st, dt, screen) {
   const M = st.M, { vin, faces } = st.geo, vout = st.vout;
-  st.A = f32(dt * 0.00225 + st.A);
+  echo4Move(st, dt);
   mIdent(M); mRotX(M, st.A); mRotY(M, f32(st.A * 1.1)); mRotZ(M, f32(st.A * 0.8));
   mScale(M, 3.5, f32(4.55), 3.5); mTrans(M, 0, 0, 500);
   mXform(M, vin, vout, 72);
-  SCROLL.a2c = f32(dt * 3000 + SCROLL.a2c);
   const ctx = { screen, tex: st.tex }, [a, b, c] = st.verts;
   for (const f of faces) {
     const [i, j, k] = f.v, zs = vout[i * 13 + 2] + vout[j * 13 + 2] + vout[k * 13 + 2];
@@ -671,23 +673,23 @@ FX.register('echo6', {
     const mesh = sphereMesh(4), n = mesh.verts.length;
     const v0 = new Float32Array(n * 13); mesh.verts.forEach((v, i) => v0.set(v, i * 13));
     const uv = mesh.faces.map((f) => f.map((i) => [f32(mesh.verts[i][0] * 0.0019), f32(mesh.verts[i][1] * 0.0019)]));
-    return { expr: compileExpr(params.trim().split(/\s+/)[0]), t0: null, prev: 0, A: 0, P: 0, tex: blobTexture(ECHO6_SEED, 5, 12), mesh, uv, v0,
+    return { expr: compileExpr(params.trim().split(/\s+/)[0]), prev: 0, A: 0, P: 0, tex: blobTexture(ECHO6_SEED, 5, 12), mesh, uv, v0,
       w: new Float32Array(n * 13), vt: new Float32Array(n * 13), M: new Float32Array(12), verts: [new Vtx(), new Vtx(), new Vtx()] };
   },
   run(st, ev, ctx) {
     const out = ev.outputs[0]; if (!out || out.w !== 320 || out.h !== 200 || out.bpp !== 8) return;
-    const fr = f32(ctx.frame); if (st.t0 === null) st.t0 = fr;
-    const dt = f32(f32(st.expr(f32(fr - st.t0))) - st.prev); st.prev = f32(st.prev + dt);
-    echo6Frame(st, dt, out.data);
+    echo6Frame(st, exprStep(st, ev), out.data);
   },
+  skip(st, ev) { echo6Move(st, exprStep(st, ev)); },
+  reset() { SCROLL.a2c = 0; },
 });
+function echo6Move(st, dt) { st.A = f32(dt * 0.00525 + st.A); st.P = f32(dt * f32(0.01) * 1.8 + st.P); SCROLL.a2c = f32(SCROLL.a2c + dt * 10000 * 0.4); }
 export function echo6Frame(st, dt, screen) {
   const { M, v0, w, vt, mesh } = st, n = mesh.verts.length;
-  st.A = f32(dt * 0.00525 + st.A);
+  echo6Move(st, dt);
   mIdent(M); mRotX(M, st.A); mRotY(M, f32(st.A * 1.1)); mRotZ(M, f32(st.A * 0.8)); mScale(M, 2, f32(0.7), 1);
   mXform(M, v0, w, n);
   // radial wobble: every vertex is scaled by a sum of three sines of its own (integer) coordinates
-  st.P = f32(dt * f32(0.01) * 1.8 + st.P);
   const P = st.P, P2 = f32(P * 0.8), P3 = f32(P * 1.3), D = f32(40.84070587158203);
   for (let i = 0, o = 0; i < n; i++, o += 13) {
     const t1 = Math.sin(((v0[o] | 0) << 16 >> 16) / D + P) * 0.3 + 0.6666666666666666;
@@ -697,7 +699,6 @@ export function echo6Frame(st, dt, screen) {
   }
   mIdent(M); mRotX(M, f32(Math.sin(st.A) * 0.8)); mRotY(M, f32(Math.sin(st.A * 1.1) * 0.8)); mRotZ(M, 0); mTrans(M, 0, 0, 1000);
   mXform(M, w, vt, n);
-  SCROLL.a2c = f32(SCROLL.a2c + dt * 10000 * 0.4);
   const ctx = { screen, tex: st.tex }, [a, b, c] = st.verts;
   mesh.faces.forEach((f, fi) => {
     const o1 = f[0] * 13, o2 = f[1] * 13, o3 = f[2] * 13;                    // C = v1, A = v2, B = v3 (camera space, eye at the origin)

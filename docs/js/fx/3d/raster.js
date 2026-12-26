@@ -80,12 +80,11 @@ function spanTex32(y, xl, ul, vl, xr, ur, vr) {
   let x0 = q(xl), x1 = q(xr); if (x0 < 0) x0 = 0; if (x1 > _W) x1 = _W; if (x1 <= x0) return;
   const n = xr - xl, du = n > 1e-9 ? (ur - ul) / n : 0, dv = n > 1e-9 ? (vr - vl) / n : 0;
   let u = ul + (x0 - xl) * du, v = vl + (x0 - xl) * dv;
-  const dst = _dst, tex = _tex, a = _a, ia = 256 - a;
-  for (let p = y * _W + x0, e = y * _W + x1; p < e; p++, u += du, v += dv) {
+  const dst = _dst, tex = _tex, a = _a | 0, ia = 256 - a, e = (y * _W + x1) | 0; let p = (y * _W + x0) | 0;
+  if (a === 256) { for (; p < e; p++, u += du, v += dv) dst[p] = tex[((v & 255) << 8) | (u & 255)] & 0xffffffff; return; }
+  for (; p < e; p++, u += du, v += dv) { // red and blue are blended together: a + ia = 256, so no channel carries into the next
     const c = tex[((v & 255) << 8) | (u & 255)], d = dst[p];
-    if (a === 256) { dst[p] = c; continue; }
-    const r = (((c >> 16) & 255) * a + ((d >> 16) & 255) * ia) >> 8, g = (((c >> 8) & 255) * a + ((d >> 8) & 255) * ia) >> 8, b = ((c & 255) * a + (d & 255) * ia) >> 8;
-    dst[p] = (r << 16) | (g << 8) | b;
+    dst[p] = (((Math.imul(c & 0xff00ff, a) + Math.imul(d & 0xff00ff, ia)) >>> 8) & 0xff00ff) | (((Math.imul(c & 0xff00, a) + Math.imul(d & 0xff00, ia)) >>> 8) & 0xff00);
   }
 }
 const _dc = new Float64Array(6);
@@ -128,7 +127,29 @@ function spanDelta(y, xl, ul, vl, xr) {
   let x0 = q(xl), x1 = q(xr); if (x1 <= x0) return; if (x0 < 0) x0 = 0; if (x0 >= _W) return; if (x1 > _W) x1 = _W; if (x1 <= x0) return;
   const p = y * _W; _dst[p + x0] += _k; if (x1 < _W) _dst[p + x1] -= _k; // x1 == W: the original writes into the padding / next row start; dropped
 }
-/** beam filler (0x612fc): dst is a Uint16Array; adds k at the left edge and subtracts it at the right edge of every scanline */
+/** beam filler (0x612fc): dst is a Uint16Array; adds k at the left edge and subtracts it at the right edge of every scanline.
+ *  Same edges as order() + walk(H, spanDelta), written out because a frame draws thousands of these. */
 export function triDelta16(dst, W, H, k, ax, ay, bx, by, cx, cy) {
-  order(ax, ay, 0, 0, bx, by, 0, 0, cx, cy, 0, 0); _dst = dst; _W = W; _k = k; walk(H, spanDelta);
+  let x0 = ax, y0 = ay, x1 = bx, y1 = by, x2 = cx, y2 = cy, t;
+  if (y0 > y1) { t = x0; x0 = x1; x1 = t; t = y0; y0 = y1; y1 = t; }
+  if (y1 > y2) { t = x1; x1 = x2; x2 = t; t = y1; y1 = y2; y2 = t; }
+  if (y0 > y1) { t = x0; x0 = x1; x1 = t; t = y0; y0 = y1; y1 = t; }
+  const hl = y2 - y0, dtop = y1 - y0, dbot = y2 - y1;
+  if (hl < 1e-9) return;
+  if (hl < MAJOR_EPS) { order(ax, ay, 0, 0, bx, by, 0, 0, cx, cy, 0, 0); _dst = dst; _W = W; _k = k; walkX(H, spanDelta); return; }
+  const top = Math.max(0, Math.min(H, q(y0))) | 0, last = Math.min(H - 1, q(y2) - 1) | 0;
+  const dxl = x2 - x0, dxt = x1 - x0, dxb = x2 - x1, upper = dtop > EDGE_EPS;
+  for (let y = top, p = Math.imul(top, W); y <= last; y++, p += W) {
+    const yy = y + 0.0625; if (yy < y0) continue;
+    let t = (yy - y0) / hl, u; if (t > 1) t = 1;
+    let xl = x0 + dxl * t, xr;
+    if (yy < y1 && upper) { u = (yy - y0) / dtop; if (u > 1) u = 1; xr = x0 + dxt * u; }
+    else { u = dbot > 1e-9 ? (yy - y1) / dbot : 0; if (u < 0) u = 0; else if (u > 1) u = 1; xr = x1 + dxb * u; }
+    if (xl > xr) { const s = xl; xl = xr; xr = s; }
+    if (xr <= -0.9375 || xl > W) continue;                       // (rows left or right of the screen)
+    const l = xl <= 0.0625 ? 0 : ceil16(xl), r = xr > W ? W : ceil16(xr); if (r <= l || l >= W) continue;
+    dst[p + l] += k; if (r < W) dst[p + r] -= k;                // r === W: the original writes into the padding / next row start; dropped
+  }
 }
+/** q(x) for -1 < x <= 320, as an integer */
+const ceil16 = (x) => { const f = x - 0.0625, i = f | 0; return i < f ? i + 1 : i; };
