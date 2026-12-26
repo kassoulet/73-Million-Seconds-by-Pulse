@@ -15,4 +15,6 @@ console.log(`${at.size} jumps, ${bad} differing${bad ? ' (pictures ' + list.slic
 let bad2 = 0, shown = 0; const steps = [1, 2, 1, 3, 1, 6, 2, 1, 5]; eng.reset();
 for (let k = 0, i = 0; k <= end; k += steps[i++ % steps.length]) { shown++; if (sum(eng.picture(k).data) !== play[k]) bad2++; }
 console.log(`irregular screen (1 to 6 pictures per refresh): ${shown} shown, ${bad2} differing`);
-process.exitCode = bad || bad2 ? 1 : 0;
+let bad3 = 0; for (const from of [0, 1]) { eng.reset(); for (let k = from; k <= end; k += 2) if (sum(eng.picture(k).data) !== play[k]) bad3++; }
+console.log(`every second picture skipped, both ways round: ${end + 1} shown, ${bad3} differing`);
+process.exitCode = bad || bad2 || bad3 ? 1 : 0;

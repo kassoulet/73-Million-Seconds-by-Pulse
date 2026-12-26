@@ -64,7 +64,8 @@ A 60 Hz screen skips some pictures. Before 2026-12-26 the player drew one pictur
 are 14 % shorter in seconds. Nothing *moves* per picture, so no speed is held by choice.
 
 **Jumps show the same picture as playing**: `node tools/seektest.mjs` plays all 18335 pictures, then jumps to 506 of them: 0 differing; and an irregular screen
-(1 to 6 pictures per refresh): 7503 shown, 0 differing. Slowest jump 588 ms in node (picture 9412), mean 62 ms. The 8 bit lowpass keeps 4 bytes that never forget their past; they come from the table
+(1 to 6 pictures per refresh): 7503 shown, 0 differing; and with every second picture skipped, both ways round: 18335 shown, 0 differing. Slowest jump 396 ms in node (picture 9411), mean 33 ms.
+Skipped pictures are not drawn, only their state is brought forward. The 8 bit lowpass keeps 4 bytes that never forget their past; they come from the table
 `docs/assets/carry.bin` (`node tools/mkcarry.mjs`, to be run again after any change of a picture; then `seektest`).
 
 **Against the original**, run in the emulator on the same picture grid (`re/golden_rate.py`, then `tools/cmp-rate.mjs`):
@@ -95,13 +96,19 @@ node tools/cmp-rate.mjs ~/tmp/claude/r73/r6.0 ~/tmp/claude/r73/r17.12
 | 22.50 | 11479 | 110 | 24 | 1.856 | 89.86 % |
 | 24.0 | 12135 | 50 | 0 | 8.315 | 44.31 % |
 | 25.0 | 12673 | 50 | 0 | 17.466 | 44.60 % |
-| 26.0 | 13211 | 70 | 34 | 0.073 | 99.77 % |
+| 26.0 (recorded alone) | 13211 | 70 | 32 | 0.101 | 99.77 % |
 | 28.30 | 14540 | 40 | 0 | 42.352 | 50.15 % |
 | 29.0 | 14826 | 70 | 18 | 0.128 | 99.31 % |
 | 30.0 | 15364 | 40 | 0 | 0.005 | 99.99 % |
 | 31.30 | 16155 | 40 | 0 | 0.008 | 99.99 % |
 | 32.0 | 16441 | 90 | 2 | 3.676 | 94.89 % |
 | 34.30 | 17770 | 40 | 0 | 48.700 | 34.67 % |
+
+`golden_rate.py` needs the Python modules unicorn 2.1.4 (`pip install unicorn`) and `re/state.bin` (`boot.py`); capstone only for the disassembly tools (`ds.py`, `fx.py`). **A window depends on the windows recorded before it**:
+between windows the emulated clock takes 0.5 s steps whose place depends on them, and what a scene keeps from picture to picture carries that over. 26.0 gives a mean error of 0.101 recorded alone, the same as in a run
+without steps from 25.0 on, but 0.073 (34 exact) after 24.0:50 25.0:50, and 0.323 (32 exact) after 6.0 and 15.16 alone. So compare a window only with the same list of windows.
+The other rows: one run of 0.0:60 1.30:70 3.5:90 3.50:60 5.0:60 `40.19:50` 7.0:60 8.0:40 9.36:110 11.50:90 12.20:50 12.60:160 15.16:110 17.0:50, one of 24.0:50 25.0:50 26.0:70 28.30:40 29.0:70 30.0:40 31.30:40 32.0:90 34.30:40;
+6.0, 17.12 and 22.50 come from an earlier version of the runner, which did not stop at the script groups between windows.
 
 So the port is **not** pixel exact: the 2D scenes are close, several 3D scenes are far off (light beams too bright, vertex and texture differences), and that is
 older than the rate change. The change made most windows better, because an event's time now starts at its first picture as in the original (30.0: mean error 32.3 -> 0.005, 31.30: 16.3 -> 0.008, 25.0: 50.1 -> 17.5)
@@ -110,8 +117,9 @@ In 29.0 fewer pictures are exact (26 -> 18 of 70) while the mean error fell (0.2
 The `echo` buffer itself (SCREEN8, `BUF=4`) equals the original's in 230 of 240 pictures from 17.12. The blur kick equals the original's in 257 of 260 pictures from 9.36 (largest difference 0.0001).
 Not compared: every picture outside these windows (2740 of 18335 were).
 
-**In Firefox** (headless, muted, on this machine with a load of 5; `node tools/fftest.mjs 60`, `node tools/fftest.mjs 144`): at 60 Hz 55 to 60 new pictures/s in all 14 places tried (195 s was the low one, 54.8, and 60.1 when measured again after a change to the pacing); on a simulated 144 Hz screen 70 new pictures/s at the four heaviest places. 2 to 11 ms per picture, slowest jump 129 ms.
-The music's position and the player's clock stay within 10 ms of each other as the player reports it (the audio output delay is not included, see below); a picture may be drawn up to 0.3 picture (4 ms) early to keep the motion even. Not checked: Chrome, full screen, the sound (never listened to).
+**In Firefox** (headless, muted, on this machine with a load of 1 to 3; `node tools/fftest.mjs 60 $(seq -s, 1 5 256)`, the same with `144`), tested every 5 s, 52 places: at 60 Hz 59.1 to 60.3 new pictures/s,
+on a simulated 144 Hz screen 69.9 to 70.5. 1 to 9 ms per picture, worst single picture 28 ms, slowest jump 269 ms; pause + jump gives the same picture as playing at all places.
+The music's position and the player's clock stay within 11 ms of each other as the player reports it (the audio output delay is not included, see below); a picture may be drawn up to 0.3 picture (4 ms) early to keep the motion even. Not checked: Chrome, full screen, the sound (never listened to).
 
 ## CRT option
 

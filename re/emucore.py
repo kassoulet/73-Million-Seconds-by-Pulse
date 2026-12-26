@@ -2,7 +2,8 @@ import os
 import struct,sys,collections
 from unicorn import *
 from unicorn.x86_const import *
-from capstone import *
+try: from capstone import *      # only for disassembling (md); running the program does not need it
+except ImportError: Cs=None
 R=lambda n:getattr(sys.modules['unicorn.x86_const'],'UC_X86_REG_'+n)
 HERE=os.path.dirname(os.path.abspath(__file__))
 img=open(HERE+'/relB.bin','rb').read()
@@ -27,7 +28,7 @@ mu.reg_write(UC_X86_REG_CR0,mu.reg_read(UC_X86_REG_CR0)|1)
 for r,s in [('CS',0x08),('DS',0x10),('ES',0x10),('SS',0x10),('FS',0x10),('GS',0x10)]:
     mu.reg_write(R(r),s)
 mu.reg_write(UC_X86_REG_ESP,B+0x1af6e0)
-md=Cs(CS_ARCH_X86,CS_MODE_32)
+md=Cs(CS_ARCH_X86,CS_MODE_32) if Cs else None
 
 def ireg(n): return mu.reg_read(R(n))
 PSP=0x30020000

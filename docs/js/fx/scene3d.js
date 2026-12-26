@@ -331,5 +331,4 @@ FX.register('displace247', {
     for (let i = 0; i < n; i++) { const s = 1 + A * Math.sin(d[i] * freq + ph); o[i * 3] = r[i * 3] * s + c[0]; o[i * 3 + 1] = r[i * 3 + 1] * s + c[1]; o[i * 3 + 2] = r[i * 3 + 2] * s + c[2]; }
     const m = st.obj.mesh; m.positions = o; m.normals = computeNormals(o, m.indices, true);
   },
-  skip(st, ev, ctx) { if (ctx.drawNext) this.run(st, ev); },   // the scene event comes first: it shows the mesh made for the picture before
 });

@@ -156,25 +156,17 @@ export function drawSprite(dst, sw, sh, tex, texW, texH, tblBase, wpx, hpx, X, Y
   if (cnt <= 0 || rows <= 0) return;
   const skip = sw - cnt;
   const u0 = fix((xs - x0) * du), v0 = fix((ys - y0) * dv), duF = fix(du), dvF = fix(dv);
-  const uInt0 = (u0 >> 16) & 255, uFrac0 = u0 << 16 >>> 0, duInt = (duF >> 16) & 255, duFrac = duF << 16 >>> 0;
-  const dvInt = (dvF >> 16) & 255, dvFrac = dvF << 16 >>> 0;
-  let ch = (v0 >> 16) & 255, vFrac = v0 << 16 >>> 0;
-  let p = ys * sw + xs;
-  for (let y = 0; y < rows; y++) {
-    let cl = uInt0, esi = uFrac0;
-    const tr = ch << 8;
-    for (let x = 0; x < cnt; x++) {
-      const t = tex[tr | cl];                       // mov al,[ecx+tex]
-      esi += duFrac; const c = esi > 0xffffffff ? 1 : 0; esi >>>= 0;   // add esi,imm32
-      cl = (cl + duInt + c) & 255;                  // adc cl,imm8
-      const s = dst[p] + TABLE[tblBase + t];        // add bl,[eax+table]
-      dst[p++] = s > 255 ? 255 : s;                 // sbb dl,dl ; or bl,dl  (saturate)
+  // u and v step separately (add/adc on 16 bit fraction + 8 bit integer), so the texture column of each x is worked out once
+  let a = u0; for (let x = 0; x < cnt; x++) { COL[x] = (a >> 16) & 255; a = (a + duF) | 0; }
+  for (let y = 0, v = v0, p = ys * sw + xs; y < rows; y++, p += skip, v = (v + dvF) | 0) {
+    const tr = (v >> 8) & 0xff00;
+    for (let x = 0; x < cnt; x++, p++) {
+      const s = dst[p] + TABLE[tblBase + tex[tr | COL[x]]];   // mov al,[ecx+tex] ; add bl,[eax+table]
+      dst[p] = s > 255 ? 255 : s;                             // sbb dl,dl ; or bl,dl  (saturate)
     }
-    vFrac += dvFrac; const c = vFrac > 0xffffffff ? 1 : 0; vFrac >>>= 0;
-    ch = (ch + dvInt + c) & 255;
-    p += skip;
   }
 }
+const COL = new Uint8Array(1024);
 
 // ------------------------------------------------------------------ setupflares
 // params "scena <expr>": the expression (of Frame) is stored in the scene record at +0x28, which the 3D renderer reads as
@@ -214,28 +206,10 @@ FX.register('flareparticles', {
     s.part = new Float32Array(s.n * 9); // x y z vx vy vz age life1 life2  (36 bytes per particle in the original)
     return s;
   },
-  skip(s, ev, ctx) { if (ev.end > ctx.drawFrom) this.run(s, ev, ctx, false); },   // the particles' motion depends on every picture since the event began
-  run(s, ev, ctx, draw = true) {
-    const out = ev.outputs[0] || ev.inputs[0];
-    const sw = out.w, sh = out.h, dst = out.data, part = s.part, n = s.n;
-    const fov = s.sc.exp.cam.fov;
-    const fx = f32(sw * 0.5 / Math.tan(fov * 0.5)), fy = f32(fx * (sh / sw) * (4 / 3)); // cam+0x20/+0x24 (386.274, 321.895)
-    const cx = f32(sw * 0.5), cy = f32(sh * 0.5), NEAR = 0.5;
-    // current light position and camera (the scene effect has just advanced the animation to this frame)
-    const f = sceneTime(ctx, s.sc);
-    const lp = evalTrack(s.light.track, f, s.pos); const lx = f32(lp[0]), ly = f32(lp[1]), lz = f32(lp[2]);
-    const eye = evalTrack(s.sc.exp.cam.eye, f, s.tmp), tg = evalTrack(s.sc.exp.cam.target, f, s.tmp2);
-    // look-at matrix, world up = +Z (rows r0..r2 = view-space images of the world axes, as stored at cam+0x98..)
-    let zx = tg[0] - eye[0], zy = tg[1] - eye[1], zz = tg[2] - eye[2]; let l = Math.hypot(zx, zy, zz) || 1; zx /= l; zy /= l; zz /= l;
-    let xx = zy, xy = -zx; l = Math.hypot(xx, xy) || 1; xx /= l; xy /= l;           // x = z cross up
-    const yx = zy * 0 - zz * xy, yy = zz * xx - zx * 0, yz = zx * xy - zy * xx;       // y = z cross x
-    const m = s.mat;
-    m[0] = f32(xx); m[1] = f32(yx); m[2] = f32(zx);   // r0 = images of world x
-    m[3] = f32(xy); m[4] = f32(yy); m[5] = f32(zy);   // r1
-    m[6] = 0; m[7] = f32(yz); m[8] = f32(zz);         // r2
-    m[9] = f32(-(xx * eye[0] + xy * eye[1])); m[10] = f32(-(yx * eye[0] + yy * eye[1] + yz * eye[2])); m[11] = f32(-(zx * eye[0] + zy * eye[1] + zz * eye[2]));
-    s.view = m;
-
+  skip(s, ev, ctx) { if (ev.end > ctx.drawFrom) this.move(s, ev, sceneTime(ctx, s.sc)); },   // the particles' motion depends on every picture since the event began
+  /** the motion, without drawing; returns the time step */
+  move(s, ev, f) {
+    const part = s.part, n = s.n, lp = evalTrack(s.light.track, f, s.pos), lx = f32(lp[0]), ly = f32(lp[1]), lz = f32(lp[2]);
     if (!s.started) { // first run: spawn all particles at the light with random velocities and random ages
       s.started = true; s.t0 = ev.local; s.acc = 0;
       for (let i = 0, b = 0; i < n; i++, b += 9) {
@@ -247,9 +221,8 @@ FX.register('flareparticles', {
         part[b + 6] = rand15() / 32767 * (s.p20 + s.p24);
       }
     }
-    let dt = f32(ev.local - s.t0 - s.acc);
+    const dt = f32(ev.local - s.t0 - s.acc);
     if (dt > 0.001) {
-      const tbl = TABLE, tex = s.tex.data;
       for (let i = 0, b = 0; i < n; i++, b += 9) {
         part[b + 6] += dt;
         if (part[b + 7] + part[b + 8] < part[b + 6]) {       // dead -> respawn at the light
@@ -263,27 +236,50 @@ FX.register('flareparticles', {
         } else {
           part[b] += part[b + 3] * dt; part[b + 1] += part[b + 4] * dt; part[b + 2] += part[b + 5] * dt;
         }
-        if (!draw) continue;
-        const age = part[b + 6], l1 = part[b + 7], l2 = part[b + 8];
-        let size, inten;
-        if (age > l1) { const t = f32((age - l1) / l2); size = f32((s.p38 - s.p34) * t + s.p34); inten = f32((s.p44 - s.p40) * t + s.p40); }
-        else { const t = f32(age / l1); size = f32((s.p34 - s.p30) * t + s.p30); inten = f32((s.p40 - s.p3c) * t + s.p3c); }
-        let idx = Math.trunc(inten * 255); if (idx > 255) idx = 255;
-        // world -> view
-        const px = part[b], py = part[b + 1], pz = part[b + 2];
-        const vx = f32(m[3] * py + m[0] * px + m[6] * pz + m[9]);
-        const vy = f32(m[4] * py + m[1] * px + m[7] * pz + m[10]);
-        const vz = f32(m[5] * py + m[2] * px + m[8] * pz + m[11]);
-        if (!(vz > NEAR)) continue;                          // 0x588d8: outcode bit 0x10 = behind the near plane
-        const A = f32(vx * fx), B = f32(vy * fy), rz = 1 / vz;
-        const sx = f32(A * rz + cx), sy = f32(B * rz + cy);
-        const wpx = f32(fx * size / vz), hpx = f32(fy * size / vz);
-        if (wpx >= 320) continue;                            // cmp [-0x3c], 320.0 ; jge
-        if (ctx.flareTrace) ctx.flareTrace(part, b, vz, wpx, hpx, sx, sy, idx); // test hook (compared with the emulator)
-        drawSprite(dst, sw, sh, tex, s.tex.w, s.tex.h, idx << 8, wpx, hpx, sx, sy);
       }
     }
-    s.acc += dt;
+    s.acc += dt; return dt;
+  },
+  run(s, ev, ctx) {
+    const out = ev.outputs[0] || ev.inputs[0];
+    const sw = out.w, sh = out.h, dst = out.data, part = s.part, n = s.n, tex = s.tex.data;
+    const fov = s.sc.exp.cam.fov;
+    const fx = f32(sw * 0.5 / Math.tan(fov * 0.5)), fy = f32(fx * (sh / sw) * (4 / 3)); // cam+0x20/+0x24 (386.274, 321.895)
+    const cx = f32(sw * 0.5), cy = f32(sh * 0.5), NEAR = 0.5;
+    // current camera (the scene effect has just advanced the animation to this frame)
+    const f = sceneTime(ctx, s.sc);
+    if (!(this.move(s, ev, f) > 0.001)) return;
+    const eye = evalTrack(s.sc.exp.cam.eye, f, s.tmp), tg = evalTrack(s.sc.exp.cam.target, f, s.tmp2);
+    // look-at matrix, world up = +Z (rows r0..r2 = view-space images of the world axes, as stored at cam+0x98..)
+    let zx = tg[0] - eye[0], zy = tg[1] - eye[1], zz = tg[2] - eye[2]; let l = Math.hypot(zx, zy, zz) || 1; zx /= l; zy /= l; zz /= l;
+    let xx = zy, xy = -zx; l = Math.hypot(xx, xy) || 1; xx /= l; xy /= l;           // x = z cross up
+    const yx = zy * 0 - zz * xy, yy = zz * xx - zx * 0, yz = zx * xy - zy * xx;       // y = z cross x
+    const m = s.mat;
+    m[0] = f32(xx); m[1] = f32(yx); m[2] = f32(zx);   // r0 = images of world x
+    m[3] = f32(xy); m[4] = f32(yy); m[5] = f32(zy);   // r1
+    m[6] = 0; m[7] = f32(yz); m[8] = f32(zz);         // r2
+    m[9] = f32(-(xx * eye[0] + xy * eye[1])); m[10] = f32(-(yx * eye[0] + yy * eye[1] + yz * eye[2])); m[11] = f32(-(zx * eye[0] + zy * eye[1] + zz * eye[2]));
+    s.view = m;
+
+    for (let i = 0, b = 0; i < n; i++, b += 9) {
+      const age = part[b + 6], l1 = part[b + 7], l2 = part[b + 8];
+      let size, inten;
+      if (age > l1) { const t = f32((age - l1) / l2); size = f32((s.p38 - s.p34) * t + s.p34); inten = f32((s.p44 - s.p40) * t + s.p40); }
+      else { const t = f32(age / l1); size = f32((s.p34 - s.p30) * t + s.p30); inten = f32((s.p40 - s.p3c) * t + s.p3c); }
+      let idx = Math.trunc(inten * 255); if (idx > 255) idx = 255;
+      // world -> view
+      const px = part[b], py = part[b + 1], pz = part[b + 2];
+      const vx = f32(m[3] * py + m[0] * px + m[6] * pz + m[9]);
+      const vy = f32(m[4] * py + m[1] * px + m[7] * pz + m[10]);
+      const vz = f32(m[5] * py + m[2] * px + m[8] * pz + m[11]);
+      if (!(vz > NEAR)) continue;                          // 0x588d8: outcode bit 0x10 = behind the near plane
+      const A = f32(vx * fx), B = f32(vy * fy), rz = 1 / vz;
+      const sx = f32(A * rz + cx), sy = f32(B * rz + cy);
+      const wpx = f32(fx * size / vz), hpx = f32(fy * size / vz);
+      if (wpx >= 320) continue;                            // cmp [-0x3c], 320.0 ; jge
+      if (ctx.flareTrace) ctx.flareTrace(part, b, vz, wpx, hpx, sx, sy, idx); // test hook (compared with the emulator)
+      drawSprite(dst, sw, sh, tex, s.tex.w, s.tex.h, idx << 8, wpx, hpx, sx, sy);
+    }
   },
   free() {},
 });

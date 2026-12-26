@@ -7,7 +7,9 @@ import { timeOf } from './xmtime.js';
 // when its loop runs once per refresh, at k / PICTURE_RATE seconds; what a picture looks like depends on k only.
 export const PICTURE_RATE = 25175000 / (800 * 449);       // 70.086 Hz
 export const pictureAt = (t) => Math.floor(t * PICTURE_RATE + 1e-6);
-const CARRY_STEP = 4;                                     // see _goto
+// Effects that only prepare a mesh, which the scene event (it runs before them) shows in the next picture: run for the picture before a
+// drawn one too, even if that picture itself is not drawn.
+const MESH = new Set(['displace247', 'displacenorm', 'bomb', 'volume3d', 'clearvolume', 'copyvolume', 'addvolume', 'subvolume', 'mulvolume', 'fadevolume', 'morphvolume', 'plasma1volume', 'metaballs', 'marchingcubes']);
 
 export const Hooks = { loadScene: null, loadAnim: null }; // set by 3D / anim modules
 
@@ -42,7 +44,7 @@ export class Engine {
     const endCmd = this.cmds.findIndex((c) => c.cmd === 'theend');
     this.endTime = endCmd >= 0 ? this.cmdTimes[endCmd] : timeline.duration;
     this.lastPicture = pictureAt(this.endTime - 1e-3); this.gaps = this._gaps();
-    this.carry = assets.bin('carry.bin') || new Uint8Array(4 * (this.lastPicture / CARRY_STEP + 1 | 0));
+    this.carry = assets.bin('carry.bin') || new Uint8Array(4 * (this.lastPicture + 1));
     this.reset();
   }
   /** [from, to] in pictures: stretches where no event draws a new SCREEN (all deleted, or only a fade of SCREEN onto itself left). */
@@ -150,7 +152,7 @@ export class Engine {
       if (ev.suppressed || !ev.impl || !ev.impl.run) continue;
       if (ev.t0 === null) ev.t0 = ctx.frame;                           // `Frame` counts from the first run, not from addEvent (e.g. 0x11674)
       ev.local = Math.fround(ctx.frame - ev.t0);
-      if (!quiet) ev.impl.run(ev.state, ev, ctx); else if (ev.impl.skip) ev.impl.skip(ev.state, ev, ctx);
+      if (!quiet || (ctx.drawNext && MESH.has(ev.type))) ev.impl.run(ev.state, ev, ctx); else if (ev.impl.skip) ev.impl.skip(ev.state, ev, ctx);
     }
     return this.bufs.SCREEN;
   }
@@ -159,22 +161,21 @@ export class Engine {
   picture(k) {
     if (k === this.k) return this.bufs.SCREEN;
     if (k < this.k || k - this.k > 70) return this.seekPicture(k);
-    return this._goto(k, k - this.k <= 6);
+    return this._goto(k);
   }
   /** Jump: replay the script from the start up to picture k (tools/seektest.mjs compares with playing). */
   seekPicture(k) { this.reset(); return this._goto(k); }
-  /** Bring everything that moves forward to picture k without drawing, then draw the last 2 to 5 pictures: a scene shows the mesh
-   *  that displace247 / marchingcubes made for the picture before, and the 8 bit lowpass starts from 4 bytes that the picture
-   *  before left in its scratch row.  Those 4 bytes never forget their past, so they are kept in a table: assets/carry.bin, the
-   *  bytes after every CARRY_STEP-th picture of an uninterrupted run (tools/mkcarry.mjs). */
-  _goto(k, all = false) {
-    let from = k - 1; for (const [a, b] of this.gaps) if (k >= a && k <= b) from = a - 2;   // nothing new is drawn there: the last picture stays
-    const j = Math.floor((from - 1) / CARRY_STEP), lowpass = FX.get('lowpass');
-    from = all || j < 0 ? this.k + 1 : Math.max(this.k + 1, j * CARRY_STEP + 1);
+  /** Bring everything that moves forward to picture k without drawing the pictures in between, then draw picture k only: a slow
+   *  computer that had to draw the skipped ones too would fall further behind.  The 8 bit lowpass starts from 4 bytes that the picture
+   *  before left in its scratch row.  They never forget their past, so they are kept in a table: assets/carry.bin, the bytes after
+   *  every picture of an uninterrupted run (tools/mkcarry.mjs). */
+  _goto(k) {
+    let from = k; for (const [a, b] of this.gaps) if (k >= a && k <= b) from = a - 1;   // nothing new is drawn there: the last picture stays
+    from = Math.max(this.k + 1, from); const skipped = from > this.k + 1;
     this.ctx.drawFrom = from;
     while (this.k < k) {
       this.k++;
-      if (!all && this.k === from && j >= 0 && from === j * CARRY_STEP + 1) lowpass.carry.set(this.carry.subarray(j * 4, j * 4 + 4));
+      if (skipped && this.k === from) FX.get('lowpass').carry.set(this.carry.subarray((from - 1) * 4, from * 4));
       this.ctx.drawNext = this.k === from - 1; this.update(this.k / PICTURE_RATE, this.k < from);
     }
     return this.bufs.SCREEN;
