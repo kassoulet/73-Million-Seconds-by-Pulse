@@ -110,8 +110,8 @@ In 29.0 fewer pictures are exact (26 -> 18 of 70) while the mean error fell (0.2
 The `echo` buffer itself (SCREEN8, `BUF=4`) equals the original's in 230 of 240 pictures from 17.12. The blur kick equals the original's in 257 of 260 pictures from 9.36 (largest difference 0.0001).
 Not compared: every picture outside these windows (2740 of 18335 were).
 
-**In Firefox** (headless, muted, on this machine with a load of 5; `node tools/fftest.mjs 60`, `node tools/fftest.mjs 144`): at 60 Hz 60 new pictures/s at 12 of 14 places tried, 59.2 at 125 s and 54.8 at 195 s (11 ms per picture there, a few of 46 ms); on a simulated 144 Hz screen 70 new pictures/s at the four heaviest places. 2.4 to 11 ms per picture, slowest jump 129 ms.
-The music's position and the picture stay within 10 ms of each other as the player reports it (the audio output delay is not included, see below). Not checked: Chrome, full screen, the sound (never listened to).
+**In Firefox** (headless, muted, on this machine with a load of 5; `node tools/fftest.mjs 60`, `node tools/fftest.mjs 144`): at 60 Hz 55 to 60 new pictures/s in all 14 places tried (195 s was the low one, 54.8, and 60.1 when measured again after a change to the pacing); on a simulated 144 Hz screen 70 new pictures/s at the four heaviest places. 2 to 11 ms per picture, slowest jump 129 ms.
+The music's position and the player's clock stay within 10 ms of each other as the player reports it (the audio output delay is not included, see below); a picture may be drawn up to 0.3 picture (4 ms) early to keep the motion even. Not checked: Chrome, full screen, the sound (never listened to).
 
 ## CRT option
 

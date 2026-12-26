@@ -1,5 +1,5 @@
 // main.js - browser player for the JS port of "73 million seconds".
-import { Engine, pictureAt } from './engine.js';
+import { Engine, PICTURE_RATE, pictureAt } from './engine.js';
 import { xmTimeline, timeOf } from './xmtime.js';
 import { loadAssets } from './assets.js';
 import { ChiptuneJsPlayer } from '../vendor/chiptune3/chiptune3.js';
@@ -114,7 +114,9 @@ function frame() {
   const t = clock();
   if (t >= eng.endTime) { end(); return; }
   if (playing) { // the picture depends on the demo time only: a fast screen shows some twice, a slow one skips some
-    let p = pictureAt(t); if (p < eng.k && p > eng.k - 35) p = eng.k;
+    let p = pictureAt(t); const next = eng.k + 1, x = t * PICTURE_RATE;
+    if (x > next - 0.3 && x < next + 1.3) p = next;   // when refresh and picture change fall together, small timing errors must not show one twice and skip one
+    if (p < eng.k && p > eng.k - 35) p = eng.k;
     if (p !== eng.k) { eng.picture(Math.min(p, eng.lastPicture)); present(eng.bufs.SCREEN); }
   }
   const k = chapterIndex(t);
