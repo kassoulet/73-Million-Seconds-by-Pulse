@@ -31,7 +31,8 @@ if os.environ.get('CKIN'):
     st=E.load_snapshot(os.environ['CKIN']); FROM=int(re.search(r'(\d+)\.ck$',os.environ['CKIN'])[1])-1; ENTRY=0x364
 pic=lambda o,r: math.ceil(TIMES[o][r]*rate-1e-6)        # the first picture at or after a row
 # stretches that must not be leapt over, from the script's rows: the flare particles draw random numbers at every picture, and echo6 and echo4 use what follows; these two add up their turn and texture scroll picture by picture in float32; so does reebok with its six phases
-HOLD=[(pic(12,60)-2,pic(15,16)),(pic(19,0)-2,pic(26,0)),(pic(29,0)-28,pic(32,0)+2)]; hold=lambda k: any(a<=k<b for a,b in HOLD)
+HOLD=[(pic(12,60)-2,pic(15,16)),(pic(19,0)-2,pic(26,0)),(pic(29,0)-28,pic(32,0)+2)]; hold=lambda k: not PAGE and any(a<=k<b for a,b in HOLD)
+PAGE=int(os.environ.get('PAGE','0'),16)            # PAGE=5996a (flares) or 5910e (volumesprites): also save the 64 KB texture page the sprite blitter used (the pointer patched into it) as OUT/page<k>.bin, for tools/heaptest.mjs; leaps everywhere, so the pictures themselves are not the uninterrupted ones
 W=[]
 for a in sys.argv[3:]:
     s,c=a.split(':'); o,r=s[1:].split('.') if s[0]=='r' else (0,0)
@@ -47,6 +48,7 @@ def start():
     else: K[0]=min([k+step,max(k+1,W[0][0]-lead)]+[x for x in FIRE if x>k][:1])
     setclock(K[0]/rate)
 def present():
+    if PAGE and W and K[0]>=W[0][0]: open('%s/page%d.bin'%(out,K[0]),'wb').write(bytes(mu.mem_read(struct.unpack('<I',bytes(mu.mem_read(B+PAGE,4)))[0],65536)))
     if HASH and K[0]>0:                                 # HASH=file: every picture is drawn and its CRC-32 (B, G, R, 0) written, for tools/cmp-hash.mjs
         a=np.frombuffer(bytes(mu.mem_read(struct.unpack('<I',bytes(mu.mem_read(B+0x10cd70,4)))[0],256000)),np.uint32)&0xffffff; HASH.write('%d %08x\n'%(K[0],zlib.crc32(a.tobytes()))); HASH.flush()
     if not W: mu.emu_stop(); return
