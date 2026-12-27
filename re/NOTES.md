@@ -99,3 +99,5 @@ Pipeline: 0xe3c7 -> 0x4fa0 (time, tracks) -> 0x2b21f (render): objects 0x5852a, 
 * **Projection of extra corners and sprites** (0x588d8): x*zoom is stored as float32 before it is multiplied by 1/z; the object's own corners (0x89206) are not. Beams of picture 69, volumesprites of window 34.30.
 * **displace247 and its normals**: distance = sqrt(y*f32(y) + f32(x)^2 + z*f32(z)) (0x14ec9), squared length of a face normal summed x, z, y (0x531bd): window 28.30.
 * With `HASH=file` `golden_rate.py` writes the CRC of every picture, `../tools/cmp-hash.mjs` compares them.
+* **Pictures changed against 9666a3a** (CRC of all 18335, both played from the start in node): 9723; per 1000 pictures from: 0: 981, 1000: 997, 2000: 851, 3000: 606, 4000: 1000, 5000: 502, 6000: 429, 7000: 787, 8000: 402, 9000: 51, 10000: 77, 11000: 225, 12000: 399, 13000: 485, 14000: 677, 15000: 0, 16000: 340, 17000: 914, 18000: 0.
+* **Measured after all changes**: table 2877/2880 exact, fresh windows 61 of 63 fully exact (2.3 s: leaping recorder; 89.0 s: picture 6242), test-raster 0 of 168, seektest 0 of 506 jumps, carry.bin unchanged by the last corrections.

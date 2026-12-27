@@ -125,8 +125,8 @@ The `echo` buffer itself (SCREEN8, `BUF=4`) equals the original's in 230 of 240 
 The window at 2.3 s (pictures 160 to 167) has 0 of 8, mean error 3.6: the recorder leaps over pictures there, and that scene keeps state. Recorded without leaps (first row of the table) the same 8 pictures are exact.
 Not compared: the rest of the 18335 pictures (2880 are in the table, 504 here, some of them in both).
 
-**In Firefox** after the changes of 2026-12-27 (headless, muted, load 2 to 3, before the last correction of the 3D scenes): at 60 Hz, 35 places from 3 to 255 s, 59.4 to 60.3 new pictures/s; on a simulated 144 Hz screen, 12 places from 9 to 240 s, 70.0 to 70.3. 1 to 9 ms per picture,
-worst single picture 28 ms, slowest jump 209 ms, pause + jump gives the same picture as playing at all of them. The denser test below is from 2026-12-26.
+**In Firefox** with the present code (2026-12-27, headless, muted, load 2 to 4): at 60 Hz, 23 places from 3 to 255 s, 59.9 to 60.3 new pictures/s; on a simulated 144 Hz screen, 9 places from 9 to 250 s, 69.8 to 70.3.
+Worst single picture 27 ms at 60 Hz and 32 ms at 144; the clock was at most 19 ms off the audio (at 250 s); slowest jump 242 ms, pause + jump gives the same picture as playing at all of them. The denser test below is from 2026-12-26.
 
 **In Firefox** (headless, muted, on this machine with a load of 1 to 3; `node tools/fftest.mjs 60 $(seq -s, 1 5 256)`, the same with `144`), tested every 5 s, 52 places: at 60 Hz 59.1 to 60.3 new pictures/s,
 on a simulated 144 Hz screen 69.9 to 70.5. 1 to 9 ms per picture, worst single picture 28 ms, slowest jump 269 ms; pause + jump gives the same picture as playing at all places.

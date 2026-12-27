@@ -405,7 +405,8 @@ program sets: 0x127f): the first golden frames of the 3D scenes were
 black because the Unicorn snapshot restored the CPU registers but not
 the FPU control word (FPCW 0 = 24-bit precision), so the sum was rounded
 to single precision and every fixed-point value became 0 (fix:
-<code>FPCW = 0x37f</code>, see <code>re/NOTES.md</code>).</p>
+<code>re/emucore.py</code> sets the program's own 0x127f again after
+loading the snapshot, see <code>re/NOTES.md</code>).</p>
 <p>The other conversion in the engine is the C-cast helper
 <code>ftol</code> at 0x1ed6a, which does the usual Watcom dance (set the
 rounding bits of the control word with
