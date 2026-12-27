@@ -102,3 +102,13 @@ Pipeline: 0xe3c7 -> 0x4fa0 (time, tracks) -> 0x2b21f (render): objects 0x5852a, 
 * **Pictures changed against 9666a3a** (CRC of all 18335, both played from the start in node): 9723; per 1000 pictures from: 0: 981, 1000: 997, 2000: 851, 3000: 606, 4000: 1000, 5000: 502, 6000: 429, 7000: 787, 8000: 402, 9000: 51, 10000: 77, 11000: 225, 12000: 399, 13000: 485, 14000: 677, 15000: 0, 16000: 340, 17000: 914, 18000: 0.
 * **Measured after all changes**: table 2877/2880 exact, fresh windows 61 of 63 fully exact (2.3 s: leaping recorder; 89.0 s: picture 6242), test-raster 0 of 168, seektest 0 of 506 jumps, carry.bin unchanged by the last corrections.
 * **Whole demo compared** (after this session, `HASH=` in seven stretches from `CKOUT=2852,6098,9412,11300,13211` and 14542, about 4 pictures/s each): 18306 of 18323 equal, the 17 others are listed in the README. 11 of them lie in 6242-7365 (flare particles), 6 in 16529-17824.
+
+## The 17 pictures that differ: rows behind the sprite texture (2026-12-27, evening)
+* Method: a leaping run of the original (`golden_rate.py` with one window per picture and a hook in its `present`) that saves the 64 KB texture page the blitter used, i.e. the pointer patched into 0x5996a (flares, page 0x1f55790) or 0x5910e (volumesprites, page 0x1ff8098: a different page with
+  the same 128 x 128 texels and the same palette, 0x5911c, as the port's). Then the port in a scratch copy with rows 128 to 255 of that page put in: **17 of 17 pictures have the CRC of the uninterrupted recording**, 0 of 17 without. Texels 0-127 x 0-127: 0 differ.
+  (With the flares' page the six volumesprites pictures do not become equal: the row behind their own page is another one.)
+* Counted in the port: 26 pictures have a sprite row above 127. Nine of them are equal all the same (6905 6949 7029 7062 7124 17126 18106 18239 18302), the other 17 are the list. 23 more pictures have a column above 127; all of them are equal.
+* Sprite and row, as screen row <- texture row: flareparticles 6242 92<-255, 6315 135<-255, 6386 192<-128, 6464 44<-255, 6496 47<-255, 6604 54<-255, 6695 107<-128, 6945 176<-128, 7238 119<-128, 7265 135<-128, 7365 153<-128;
+  volumesprites 16529 74<-255, 17041 43<-128, 17241 61<-128, 17318 184<-255, 17511 119<-255, 17824 140<-255. One sprite each.
+* What is there: behind the flares' page block headers (78 56 34 12 marks), pointers and the names FLARE1.UNR and ECHO.PNG; behind the volumesprites' page a header and the texels of the next picture. Addresses included, so it depends on the load address: documented, not shipped.
+* No picture code changed.
