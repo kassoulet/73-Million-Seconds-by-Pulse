@@ -121,10 +121,12 @@ original's own decoder, `re/jpeg_dump.py`); the rounding of the two blend tables
 the original's (168 triangles, 0 differ), `re/rand_trace.py` lists who draws random numbers.
 
 The `echo` buffer itself (SCREEN8, `BUF=4`) equals the original's in 230 of 240 pictures from 17.12 (measured 2026-12-26, before the changes of 2026-12-27). The blur kick equals the original's in 257 of 260 pictures from 9.36 (largest difference 0.0001; same date).
-Not compared: every picture outside these windows (2740 of 18335 were).
+**Second check, places not used while correcting** (2026-12-27): 63 windows of 8 pictures, one every 4.1 s (`golden_rate.py OUT 70.0863 2.3:8 6.4:8 ...`, three runs: from 2.3, from 89.0 and from 175.0 s). 62 windows: 98 of 496 pictures
+exact, window means at most 0.267 of 255 (162.8 s), worst picture 0.322. The window at 2.3 s has 3.75, because the recorder leaps over pictures there; recorded without leaps (`0:200`) the first 200 pictures have a mean of 0.196, worst 0.453.
+Not compared: the rest of the 18335 pictures (2740 are in the table above, 704 in this second check, some of them in both).
 
-**In Firefox** after the changes of 2026-12-27 (headless, muted, load 2 to 3, 60 Hz screen), 15 places from 6 to 251 s: 59.8 to 60.3 new pictures/s, 2 to 7 ms per picture, worst single picture 20 ms, slowest jump 49 ms, pause + jump gives the same
-picture as playing at all of them. The fuller test below is from 2026-12-26 and was not repeated (nor the simulated 144 Hz screen).
+**In Firefox** after the changes of 2026-12-27 (headless, muted, load 2 to 3): at 60 Hz, 35 places from 3 to 255 s, 59.4 to 60.3 new pictures/s; on a simulated 144 Hz screen, 12 places from 9 to 240 s, 70.0 to 70.3. 1 to 9 ms per picture,
+worst single picture 28 ms, slowest jump 209 ms, pause + jump gives the same picture as playing at all of them. The denser test below is from 2026-12-26.
 
 **In Firefox** (headless, muted, on this machine with a load of 1 to 3; `node tools/fftest.mjs 60 $(seq -s, 1 5 256)`, the same with `144`), tested every 5 s, 52 places: at 60 Hz 59.1 to 60.3 new pictures/s,
 on a simulated 144 Hz screen 69.9 to 70.5. 1 to 9 ms per picture, worst single picture 28 ms, slowest jump 269 ms; pause + jump gives the same picture as playing at all places.
