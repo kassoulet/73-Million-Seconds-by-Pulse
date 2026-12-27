@@ -322,23 +322,24 @@ const SIDES = [[0, 1], [0, 2], [1, 2]];
 
 // ------------------------------------------------------------------------------------------------ effect `scene`
 // params "file speed offset": scene frame = seconds-since-start * speed + offset; the scene restarts when frame-offset >= duration-0.5
+const CENTI = Math.fround(0.01);                             // 0xb6c0b
 FX.register('scene', {
   init(params, ev, ctx) {
     const a = params.trim().split(/\s+/); const file = a[0].toLowerCase();
     const scene = ctx.scenes[file] || (ctx.scenes[file] = loadScene(a[0], '', '', ctx));
-    return { scene, file, speed: parseFloat(a[1]) || 1, offset: parseFloat(a[2]) || 0, t0: 0 };
+    return { scene, file, speed: Math.fround(parseFloat(a[1])), offset: Math.fround(parseFloat(a[2])), start: ctx.frame };   // the clock starts at addEvent (0xe3a3), not at the first run
   },
   run(st, ev, ctx) {
     const s = st.scene; const buf = ev.outputs[0] || ev.inputs[0]; if (!buf) return;
-    const t = this.skip(st, ev);
-    s.width = buf.w; s.height = buf.h; s.evaluate(t + st.offset);
+    const t = this.skip(st, ev, ctx);
+    s.width = buf.w; s.height = buf.h; s.evaluate(Math.fround(t + st.offset));
     if (!ctx.render) return;
     renderScene(ctx, s, buf, ctx.beams && s.flag === 'i');
   },
-  skip(st, ev) {                                             // scene time; the loop restarts at the first picture past the end
-    let t = (ev.local - st.t0) * 0.01 * st.speed;
-    if (t >= st.scene.duration - 0.5) { st.t0 = ev.local; t = 0; }
-    return t;
+  skip(st, ev, ctx) {                                        // scene time (0x4fc7); the loop restarts at the first picture past the end
+    const t = (ctx.frame - st.start) * (st.speed * CENTI);
+    if (t >= st.scene.duration - 0.5) { st.start = ctx.frame; return 0; }
+    return Math.fround(t);
   },
 });
 

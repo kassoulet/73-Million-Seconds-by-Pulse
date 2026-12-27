@@ -1,12 +1,12 @@
 """The ORIGINAL 73MS engine (state.bin) on a fixed picture grid, several windows in one run, with its real video init and surfaces
 (golden.py replaces them, which breaks the scenes that use `blit`).
-usage: python3 golden_rate.py OUTDIR RATE start:count ...     start = seconds or rORDER.ROW (r17.12);  env BUF=n: another buffer (4 = SCREEN8)
+usage: python3 golden_rate.py OUTDIR 25175000/359200 start:count ...     (the port's exact rate: a rounded one gives other small steps)  start = seconds or rORDER.ROW (r17.12);  env BUF=n: another buffer (4 = SCREEN8)
 Every picture k of a window is run at k/RATE seconds; between windows the clock steps 0.5 s, but stops at every picture where a script
 group fires, so each event starts when it does in an uninterrupted run.  State that depends on every picture since an event began
 (echo buffer, blur kick, 8 bit lowpass) is only the uninterrupted one if the window begins with the event.
 Writes OUTDIR/<start>.bin (one buffer per picture) + .json; compare: tools/cmp-rate.mjs."""
 import sys,os,json,math,re,struct
-H=os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0,H); out,rate=os.path.abspath(sys.argv[1]),float(sys.argv[2]); os.makedirs(out,exist_ok=True); os.chdir(H)
+H=os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0,H); out,rate=os.path.abspath(sys.argv[1]),float(__import__("fractions").Fraction(sys.argv[2])); os.makedirs(out,exist_ok=True); os.chdir(H)
 import emucore as E
 from unicorn import *; from unicorn.x86_const import *
 mu,B=E.mu,E.B; oldvbe=E.vbe
@@ -23,6 +23,12 @@ mu.mem_write(B+0x749d,b'\xc3')                                                  
 def setclock(ts):
     o=max([i for i in range(len(TIMES)) if TIMES[i][0]<=ts] or [0]); r=max([i for i in range(len(TIMES[o])) if TIMES[o][i]<=ts] or [0])
     mu.mem_write(MAIL,struct.pack('<II',int(ts*65536),(o<<16)|(r<<8)))
+FROM=-1; ENTRY=0x7318                                   # checkpoints: CKOUT=k,k..:path-prefix saves the machine before picture k is begun, CKIN=file continues there
+CKOUT=[int(x) for x in os.environ.get('CKOUT','').split(':')[0].split(',') if x]
+def checkpoint(k):
+    if k+1 in CKOUT: E.save_snapshot('%s%d.ck'%(os.environ['CKOUT'].split(':')[1],k+1))
+if os.environ.get('CKIN'):
+    st=E.load_snapshot(os.environ['CKIN']); FROM=int(re.search(r'(\d+)\.ck$',os.environ['CKIN'])[1])-1; ENTRY=0x364
 W=[]
 for a in sys.argv[3:]:
     s,c=a.split(':'); o,r=s[1:].split('.') if s[0]=='r' else (0,0)
@@ -30,17 +36,17 @@ for a in sys.argv[3:]:
 W.sort(); step=lead=int(rate/2)
 FIRE=sorted({math.ceil(TIMES[int(m[1])][int(m[2])]*rate-1e-6) for m in re.finditer(r'^\s*(\d+)\s+(\d+)\s+\S',open(H+'/../docs/assets/script.unr',encoding='latin1').read(),re.M)})
 FIRE=sorted({x-d for x in FIRE for d in (0,1)})       # also the picture before: an event's last run is right before its deletion (echo6 and echo4 share the texture scroll 0xc8a2c)
-K=[-1]; f=[None]; n=[0]
+K=[FROM]; f=[None]; n=[0]
 def start():
-    k=K[0]
-    if k<0 or not W or k>=W[0][0]-lead or 6180<=k<7425: K[0]+=1       # 6182-7424: the flare particles draw random numbers at every picture, echo4 and echo6 use what follows
+    k=K[0]; checkpoint(k)
+    if k<0 or not W or k>=W[0][0]-lead or 6180<=k<7425 or 9443<=k<13211: K[0]+=1       # 6182-7424: the flare particles draw random numbers at every picture, echo4 and echo6 use what follows; from 9445 on these two add up their turn and texture scroll picture by picture in float32
     else: K[0]=min([k+step,max(k+1,W[0][0]-lead)]+[x for x in FIRE if x>k][:1])
     setclock(K[0]/rate)
 def present():
     if not W: mu.emu_stop(); return
     k0,c,s=W[0]
     if K[0]<k0: return
-    if n[0]==0: f[0]=open('%s/%s.bin'%(out,s),'wb')
+    if n[0]==0: f[0]=open('%s/%s.bin'%(out,s),'wb'); W[0]=(k0:=K[0],c,s)       # nothing is drawn at time 0 (0x520): the first picture is 1
     d=bytes(mu.mem_read(B+0x10cd50+0x28*int(os.environ.get('BUF','0')),0x28)); w,h,b=struct.unpack_from('<III',d,0x10)
     f[0].write(bytes(mu.mem_read(struct.unpack_from('<I',d,0x20)[0],w*h*b//8))); n[0]+=1
     if n[0]>=c:
@@ -48,5 +54,5 @@ def present():
         if not W: mu.emu_stop()
 for a,fn in ((0x364,start),(0x749d,present)): mu.hook_add(UC_HOOK_CODE,lambda uc,x,y,_,fn=fn:fn(),begin=B+a,end=B+a)
 E.w('ESP',st['regs']['ESP'])
-try: mu.emu_start(B+0x7318,0)
+try: mu.emu_start(B+ENTRY,0)
 except Exception as e: print('ERR',e,hex(E.ireg('EIP')))

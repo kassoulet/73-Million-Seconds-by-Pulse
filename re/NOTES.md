@@ -79,3 +79,10 @@ Pipeline: 0xe3c7 -> 0x4fa0 (time, tracks) -> 0x2b21f (render): objects 0x5852a, 
 * **marchingcubes** empties its object at init: until the first run nothing is drawn (picture 7427). The box around the object (+0xbc) stays that of the file.
 * **Reference runs that leap over pictures** are not the uninterrupted demo for what is summed up per run: echo6 and echo4 share a texture scroll (0xc8a2c) that stops at echo6's last run, and a leap ends up to 34 pictures before the deletion. `golden_rate.py` and `event_dump.py`
   now also draw the picture before every script group. Windows 24.0 and 25.0 had been compared with such a wrong reference (mean errors 8.3 and 17.5).
+
+## Last differences (2026-12-27, afternoon)
+* **The reference ran at the wrong FPU precision.** `emucore.py` set the control word to 0x37f (64 bit mantissa) after loading `state.bin`; the program itself loads 0x127f (word at 0xcdd80, `fldcw` 0x805ed): 53 bits. (Checked by booting with 0x37f and with 0: 0x127f both
+  times at 0x7318, and the memory of the snapshot is the same byte for byte, so its tables are right.) The magic-number conversions depend on it: 1.5*2^36 leaves 16 fraction bits in the register, not 27 (fillers 0x612fc, 0x6f75c: edges, u and v); 1.5*2^60 rounds straight to
+  256 (echo4 / echo6, 0x8985d); 1.5*2^44 straight to 1/256 (parasite). The port had copied the 64 bit behaviour. `raster_ref.py` makes `tools/raster-ref.json` again: 7 of 168 checksums changed.
+* **At time 0 nothing is drawn** (0x520: `0 >= frame` skips 0x4e7c): the events of the first script group first run at picture 1, so `Frame` of the fade counts from there. A scene's clock however starts at addEvent (0xe3a3), at 0. The recorder also called its first picture 0; it is picture 1.
+* `golden_rate.py` and `event_dump.py`: exact rate 25175000/359200 (not 70.0863), every picture from 9443 to 13210 drawn (the turn and texture scroll of echo6 / echo4 add up in float32), checkpoints (`CKOUT=k:prefix`, `CKIN=file`).

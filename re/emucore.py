@@ -228,7 +228,7 @@ def load_snapshot(path):
     arena_ptr[0]=st['arena_ptr']; nextsel[0]=st['nextsel']; dosptr[0]=st['dosptr']
     for k,v in st['regs'].items():
         if k not in('EIP','EFLAGS'): w(k,v)
-    mu.reg_write(UC_X86_REG_FPCW,0x37f)   # snapshot does not hold FPU state: unicorn left FPCW=0 (24-bit precision, breaks the 3D rasteriser's 2^36 magic-number float->fixed trick)
+    mu.reg_write(UC_X86_REG_FPCW,0x127f)  # the snapshot does not hold the FPU state; the program's start-up code (0x805eb, word at 0xcdd80) sets 0x127f: 53 bit precision, round to nearest
     return st
 
 # ---- calling convention helper (Watcom register call: eax,edx,ebx,ecx) ----

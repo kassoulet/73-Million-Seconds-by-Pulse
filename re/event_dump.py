@@ -5,12 +5,12 @@ OUT.<k>.bin (the output buffers one after the other)."""
 import sys,os,struct,math,re,json
 R=os.path.dirname(os.path.abspath(__file__)); src=open(R+'/golden_rate.py').read().split('W=[]\n')[0]
 OUT=os.path.abspath(sys.argv[1]); KS=sorted(int(x) for x in sys.argv[2].split(',')); WARM=int(os.environ.get('WARM','3'))
-__file__=R+'/golden_rate.py'; sys.argv=['x',os.path.dirname(OUT),'70.0863']; exec(src)
+__file__=R+'/golden_rate.py'; sys.argv=['x',os.path.dirname(OUT),repr(25175000/359200)]; exec(src)
 FIRE=sorted({math.ceil(TIMES[int(m[1])][int(m[2])]*rate-1e-6) for m in re.finditer(r'^\s*(\d+)\s+(\d+)\s+\S',open(H+'/../docs/assets/script.unr',encoding='latin1').read(),re.M)})
 FIRE=sorted({x-d for x in FIRE for d in (0,1)})       # also the picture before: an event's last run is right before its deletion (echo6 and echo4 share the texture scroll 0xc8a2c)
-K=[-1]; now=[None]; ev=[0]; todo=list(KS); rd=lambda a,n: bytes(mu.mem_read(a,n)); u32=lambda a: struct.unpack('<I',rd(a,4))[0]
+K=[FROM]; now=[None]; ev=[0]; todo=list(KS); rd=lambda a,n: bytes(mu.mem_read(a,n)); u32=lambda a: struct.unpack('<I',rd(a,4))[0]
 def start():
-    k=K[0]; lead=(todo[0]-WARM) if todo else k
+    k=K[0]; checkpoint(k); lead=(todo[0]-WARM) if todo else k
     K[0]=k+1 if k<0 or k>=lead else min([k+35,max(k+1,lead)]+[x for x in FIRE if x>k][:1])
     setclock(K[0]/rate); now[0]=([],open('%s.%d.bin'%(OUT,K[0]),'wb')) if todo and K[0]==todo[0] else None
 def before(): ev[0]=E.ireg('EBX')
@@ -32,5 +32,5 @@ if os.environ.get('RAND'):
         if at and K[0]>=at[0]: mu.mem_write(E.ireg('EAX'),struct.pack('<I',at[1])); at.clear()
     mu.hook_add(UC_HOOK_CODE,lambda uc,x,y,_:rand(),begin=B+0x51542,end=B+0x51542)
 E.w('ESP',st['regs']['ESP'])
-try: mu.emu_start(B+0x7318,0)
+try: mu.emu_start(B+ENTRY,0)
 except Exception as e: print('ERR',e,hex(E.ireg('EIP')))

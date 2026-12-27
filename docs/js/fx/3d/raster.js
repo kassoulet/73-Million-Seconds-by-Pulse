@@ -8,11 +8,11 @@ const f32 = Math.fround;
 // ------------------------------------------------------------------------------------------------ edges as the original walks them
 // Two edges go down the screen: "a" (left as a rule) and "b".  A position is turned into 16.16 by adding 1.5 * 2^36 to it and reading the low
 // half of the double (rounds to nearest); a pixel or row is then taken as (value + 0xfff0) >> 16.  Edge b is kept with the 1.5 * 2^36 already
-// added, in an x87 register of 64 bits: its fraction has 27 bits.
+// added, in an x87 register.  The program runs the FPU at 53 bits (control word 0x127f), so that leaves 16 fraction bits at every step.
 const FLAT = f32(0.0225);                                     // 0x3cb851ec: an edge lower than this counts as horizontal
 const fix = (x) => { const s = x * 65536, r = Math.floor(s + 0.5); return (r - s === 0.5 && (r & 1) ? r - 1 : r); };
 const pixel = (x) => ((fix(x) + 0xfff0) >>> 16);
-const reg = (x) => Math.round(x * 134217728) / 134217728;
+const reg = (x) => fix(x) / 65536;
 const E = { ax: 0, ay: 0, bx: 0, by: 0, cx: 0, cy: 0, long: 0, split: 0, left: false, y0: 0, y1: 0, y2: 0, topA: 0, topB: 0, botA: 0, botB: 0, slopeTop: 0, slopeBot: 0, order: 0 };
 /** Sort the corners from top to bottom and set the slopes (0x612fc - 0x61658, the same in 0x6f75c). left: the middle corner is on edge a. */
 function edges(ax, ay, bx, by, cx, cy) {

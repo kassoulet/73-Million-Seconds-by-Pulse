@@ -151,7 +151,7 @@ are sorted together by the sum of their three depths (0x895c8), without a depth 
 
 **Status.** Camera and corners agree with the original's memory to about 1e-5. After a scene call 0 to 36 of 64000 pixels differ in the ten calls compared (`tools/cmp-scene.mjs`), by at most 9 levels.
 The 8 bit rendering of `smoke.exp` into `SCREEN8` draws nothing: the drawing loop only knows 16 and 32 bit buffers (0x2bbdb). The emulation snapshot lacked the x87 control word at first, so Unicorn ran with 24-bit precision and the
-magic-number conversion (asm write-up, section 6) gave 0; `FPCW = 0x37f` fixed it.
+magic-number conversion (asm write-up, section 6) gave 0. The program loads 0x127f itself (53 bits, word at 0xcdd80): with that value set again after loading the snapshot the reference is right (0x37f, used until 2026-12-27, keeps 11 more bits in the registers and moved single pixels).
 
 ## 4. Feedback effects
 

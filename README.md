@@ -75,6 +75,8 @@ cd re && python3 golden_rate.py ~/tmp/claude/r73 70.0863 r6.0:40 r17.12:1040 r26
 node tools/cmp-rate.mjs ~/tmp/claude/r73/r6.0 ~/tmp/claude/r73/r17.12
 ```
 
+The table was measured before the corrections described in `re/NOTES.md`, session of 2026-12-27 afternoon (FPU precision of the reference, start of the clocks); it is being measured again.
+
 | window (order.row) | first picture | pictures | exact | mean error /255 | pixels within 8 levels |
 |---|---|---|---|---|---|
 | 0.0 | 0 | 60 | 1 | 0.075 | 99.98 % |

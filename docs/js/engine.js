@@ -151,6 +151,7 @@ export class Engine {
     const ctx = this.ctx; ctx.time = t;
     ctx.frame = Math.fround(Math.floor(t * 65536) * 100 / 65536);      // 0x2d38: the player's 16.16 clock -> centiseconds, float32 at 0xbcec8
     this._exec(t);
+    if (ctx.frame <= 0) return this.bufs.SCREEN;                       // 0x520: at time 0 nothing is drawn, so the events of the first script group start at picture 1
     for (const ev of this.events) {
       if (ev.suppressed || !ev.impl || !ev.impl.run) continue;
       if (ev.t0 === null) ev.t0 = ctx.frame;                           // `Frame` counts from the first run, not from addEvent (e.g. 0x11674)

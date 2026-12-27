@@ -296,9 +296,7 @@ FX.register('parasite', {
       const o = L << 8;
       if (!st.have[L]) {
         st.have[L] = 1; const g = st.g[L];
-        for (let v = 0; v < 256; v++) {         // x87: (v*g + 1.5*2^44) rounded to 2^-19 first, then to 2^-8 when stored as double
-          const r1 = rint((v >> 2) * g * 524288); const c = rint(r1 / 2048); st.chan[o + v] = c > 255 ? 255 : c;
-        }
+        for (let v = 0; v < 256; v++) { const c = rint((v >> 2) * g * 256); st.chan[o + v] = c > 255 ? 255 : c; }   // v*g + 1.5*2^44 at 53 bits: rounded to 1/256
       }
       return o;
     };
@@ -405,9 +403,7 @@ export function drawTri(v1, v2, v3, ctx) {
 // ---- rasteriser (0x8985d): sub-pixel accurate scanline triangle, u/z v/z 1/z interpolated, texel lookup every pixel
 // with a perspective correction every 8 pixels.  Globals of the original (0xcedb4 .. 0xcef14) are kept as locals.
 const RND = 6755399441055744;                                  // 1.5*2^52: x + RND - RND rounds |x| < 2^51 to the nearest even integer
-const rpw = (x) => { // "fadd 1.5*2^60; fstp qword; low dword": x87 rounds to 1/8 (64 bit mantissa) then to a multiple of 256
-  if (!(x < 1e14 && x > -1e14)) return rint(rint(x * 8) / 8 / 256) | 0;
-  return (((x * 8 + RND) - RND) * (1 / 2048) + RND) - RND | 0; };
+const rpw = (x) => ((x * (1 / 256) + RND) - RND) | 0;          // "fadd 1.5*2^60; fstp qword; low dword" (0x89c51..) at 53 bits: x / 256, rounded to nearest
 const INV8 = [0, 1, 0.5, f32(1 / 3), 0.25, f32(0.2), f32(1 / 6), f32(1 / 7)];   // table 0xced90 (entry 0 is 0)
 const rv = [new Vtx(), new Vtx(), new Vtx(), new Vtx()];                         // copies of the three vertices + the pseudo vertex 0xcedfc
 function edgeSetup(E, Tsx, osx, osy, F, T, withAttr, G) {          // 0x89665 (attributes) / 0x8982d (x only)
