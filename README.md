@@ -110,7 +110,7 @@ takes 0.5 s steps, except where an effect adds something up picture by picture: 
 The reference now runs at the program's own FPU precision (control word 0x127f, 53 bits); before 2026-12-27 it ran at 64 bits, and the port had been fitted to that.
 
 **What still differs**: 3 of the 2880 pictures in the table, 6242 (51 pixels), 6315 (610 pixels) and 16529 (5 pixels). One cause for all three, concluded from the sprite's position and the one wrong row (the memory bytes were not tried in the port): the upper edge of a sprite rounds onto the centre of a screen row, and that row is then taken from texture row 255.
-The texture has 128 rows; in the original's memory row 255 is heap bookkeeping (addresses, block names) that depends on where DOS loads the program. The port has zeros there. Any other picture in which a sprite lands like that can differ in the same way: by the port's own positions 6464, 6496, 6604 and 7226 of the flare scene are candidates (not compared).
+The texture has 128 rows; in the original's memory row 255 is heap bookkeeping (addresses, block names) that depends on where DOS loads the program. The port has zeros there. The other pictures that differ (list below) are probably of the same kind; that was not examined.
 The causes of all earlier differences, with addresses, are in `re/NOTES.md`.
 
 **Taken from the original's memory or fitted, not derived**: the two end rotations of the boxes in `box2.exp` and `box3.exp` (an end key nobody set, `END_TURN` in `docs/js/fx/scene3d.js`); the decoded JPEG pictures `tlo.png`, `tlo2.png`, `envb.png` (the output of the
@@ -123,7 +123,9 @@ The `echo` buffer itself (SCREEN8, `BUF=4`) equals the original's in 230 of 240 
 
 **Second check, places spread evenly over the demo** (2026-12-27): 63 windows of 8 pictures, one every 4.1 s (`golden_rate.py OUT 25175000/359200 2.3:8 6.4:8 ...`). 61 windows are exact in all 8 pictures. The window at 89.0 s has 7 of 8 (picture 6242, see above).
 The window at 2.3 s (pictures 160 to 167) has 0 of 8, mean error 3.6: the recorder leaps over pictures there, and that scene keeps state. Recorded without leaps (first row of the table) the same 8 pictures are exact.
-Not compared: the rest of the 18335 pictures (2880 are in the table, 504 here, some of them in both).
+
+**Every picture** (2026-12-27): pictures 1 to 18323 of the original were recorded without leaps as checksums (`HASH=` of `golden_rate.py`, in seven overlapping stretches continued from saved states, `CKOUT=`/`CKIN=`) and compared with `tools/cmp-hash.mjs`: **18306 of 18323 are equal**. Not equal: 6242 6315 6386 6464 6496 6604 6695 6945 7238 7265 7365 16529 17041 17241 17318 17511 17824.
+The states at 2852, 6098 and 9412 come from a run that leaps between script groups, the later ones from its continuation; where two stretches overlap the checksums are the same. Not compared: the last 11 pictures.
 
 **In Firefox** with the present code (2026-12-27, headless, muted, load 2 to 4): at 60 Hz, 23 places from 3 to 255 s, 59.9 to 60.3 new pictures/s; on a simulated 144 Hz screen, 9 places from 9 to 250 s, 69.8 to 70.3.
 Worst single picture 27 ms at 60 Hz and 32 ms at 144; the clock was at most 19 ms off the audio (at 250 s); slowest jump 242 ms, pause + jump gives the same picture as playing at all of them. The denser test below is from 2026-12-26.
