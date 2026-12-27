@@ -128,12 +128,36 @@ The window at 2.3 s (pictures 160 to 167) has 0 of 8, mean error 3.6: the record
 **Every picture** (2026-12-27): pictures 1 to 18323 of the original were recorded without leaps as checksums (`HASH=` of `golden_rate.py`, in seven overlapping stretches continued from saved states, `CKOUT=`/`CKIN=`) and compared with `tools/cmp-hash.mjs`: **18306 of 18323 are equal**. Not equal: 6242 6315 6386 6464 6496 6604 6695 6945 7238 7265 7365 16529 17041 17241 17318 17511 17824.
 The states at 2852, 6098 and 9412 come from a run that leaps between script groups, the later ones from its continuation; where two stretches overlap the checksums are the same. Not compared: the last 11 pictures.
 
-**In Firefox** with the present code (2026-12-27, headless, muted, load 2 to 4): at 60 Hz, 23 places from 3 to 255 s, 59.9 to 60.3 new pictures/s; on a simulated 144 Hz screen, 9 places from 9 to 250 s, 69.8 to 70.3.
+**In Firefox** with the present player (2026-12-27, evening, `node tools/fftest.mjs`; other programs kept the machine at a load of 5 to 9): at 60 Hz, 15 places from 3 to 248 s, 55.4 to 60.3 refreshes/s, each with a new picture; on a simulated 144 Hz screen, 6 places from 9 to 250 s, 70.0 to 70.4 new pictures/s.
+Pause + jump gives the same picture as playing at all of them, slowest jump 235 ms, worst single picture 58 ms, page errors 0. The two paragraphs below were measured with the player before that.
+
+**In Firefox**, the player before the music change (2026-12-27, headless, muted, load 2 to 4): at 60 Hz, 23 places from 3 to 255 s, 59.9 to 60.3 new pictures/s; on a simulated 144 Hz screen, 9 places from 9 to 250 s, 69.8 to 70.3.
 Worst single picture 27 ms at 60 Hz and 32 ms at 144; the clock was at most 19 ms off the audio (at 250 s); slowest jump 242 ms, pause + jump gives the same picture as playing at all of them. The denser test below is from 2026-12-26.
 
 **In Firefox** (headless, muted, on this machine with a load of 1 to 3; `node tools/fftest.mjs 60 $(seq -s, 1 5 256)`, the same with `144`), tested every 5 s, 52 places: at 60 Hz 59.1 to 60.3 new pictures/s,
 on a simulated 144 Hz screen 69.9 to 70.5. 1 to 9 ms per picture, worst single picture 28 ms, slowest jump 269 ms; pause + jump gives the same picture as playing at all places.
 The music's position and the player's clock stay within 11 ms of each other as the player reports it (the audio output delay is not included, see below); a picture may be drawn up to 0.3 picture (4 ms) early to keep the motion even. Not checked: Chrome, full screen, the sound (never listened to).
+
+## Music and picture
+
+libopenmpt goes to the next row when it is sent to a time; the player then let the picture run up to 10 % faster or slower until both agreed. Now the picture's time comes from the audio clock without its steps (`docs/js/playclock.js`), and the module starts at the picture's time to the sample (`setPosAt`, added to `docs/vendor/chiptune3/chiptune3.worklet.js`).
+
+| music minus picture, ms (Firefox, 48 kHz, 2026-12-27) | before | now |
+|---|---|---|
+| played from the start | -12.3 | -2.8 |
+| after 8 jumps, from 0.4 s after each on | -13.7 to +16.7 | -2.9 to +2.2 |
+| after a pause | -6.4 | +6.4 |
+| after 20 s of playing | -9.7 | -1.1 |
+| played again from the end | -11.9 | -3.0 |
+
+`node tools/musictest.mjs` (headless, muted) records the samples the player really puts out, finds them again in an uninterrupted rendering of the module and compares them with the picture's time at every refresh; one run each. It fails on the old player (`WEB=DIR` serves another copy).
+Right after a jump (0.25 s recorded at once, with a load of 8 to 10 from other programs): before -20.8 to +12.0 ms, now -6.9 to +1.4.
+The pictures at the 8 jump times are the same as before (`--pictures`). Not checked: the delay of the sound card and the screen, 44.1 kHz, Chrome, the sound by ear.
+
+**Known fault, not corrected: from 5.5 s on every script event comes too early for the music, by 0.24 s and from 10 s on by 0.36 s.** The numbers above compare clocks; this one is about the table that says when each row of the module is played (`docs/js/xmtime.js`). It reads cells that are not packed with two bytes
+too many (`q += 4`, right is `q += 2`), so it finds the pattern breaks of the first two orders at rows 45 and 36 instead of 47 and 37: three rows of 0.12 s are missing. With `q += 2` all 2214 rows agree with libopenmpt within the 2.7 ms the measurement resolves; now they are 362.7 ms off from order 2 on.
+A video recording of the original (not in the repository) says the same: its pictures come 0.34 to 0.44 s later against its music than the port's (13 of 14 stretches of 18 s; in the other one the sound was not found again). `re/xm_times.json`, the clock of every reference run, has the same fault, so port and reference agree with each other.
+Correcting it moves every picture after 5.5 s and needs new recordings of the original, so it was left for a decision.
 
 ## CRT option
 

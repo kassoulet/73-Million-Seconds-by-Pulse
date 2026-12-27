@@ -3,6 +3,7 @@ import { Engine, PICTURE_RATE, pictureAt } from './engine.js';
 import { xmTimeline, timeOf } from './xmtime.js';
 import { loadAssets } from './assets.js';
 import { ChiptuneJsPlayer } from '../vendor/chiptune3/chiptune3.js';
+import { PlayClock } from './playclock.js';
 import './fx/index.js';
 
 // Chapters = (order,row) where a new part starts in script.unr
@@ -21,12 +22,19 @@ const img = g.createImageData(320, 200), px32 = new Uint32Array(img.data.buffer)
 const stage = $('stage');
 
 let eng = null, tl = null, xmData = null, chapters = [], player = null, ctxA = null;
-let playing = false, started = false, tBase = 0, tWall = 0, lastPos = null, silent = true, muted = false;
+let playing = false, started = false, opened = false;
 let showHud = false;
 
 const now = () => performance.now() / 1000;
-const curT = () => (playing ? tBase + (now() - tWall) : tBase);
-function setT(t) { tBase = t; tWall = now(); }
+// The clock follows the audio clock, and the module is put where the picture is, to the sample.  Without sound the page's own clock drives it.
+// What is heard is `latency` behind the module player, so while playing the picture waits for that (drawn: it never steps back).  Reading
+// outputLatency can freeze the page for good in Firefox, so it is not read there; the picture is then early by that (unmeasured) delay.
+const FIREFOX = /firefox/i.test(navigator.userAgent), clock = new PlayClock();
+const latency = () => (FIREFOX || !clock.byAudio ? 0 : (ctxA.outputLatency || 0) + (ctxA.baseLatency || 0));
+let drawn = 0, audioErr = 0;
+const heard = (t) => (clock.playing ? Math.max(drawn, t - latency()) : t);
+const curT = () => heard(clock.read());
+function setT(t) { drawn = t; clock.seek(t); }
 
 function present(scr) {
   const d = scr.data;
@@ -54,33 +62,31 @@ async function boot() {
 }
 
 async function startAudio() {
-  silent = true;
   try {
     player = new ChiptuneJsPlayer({ repeatCount: 0 });
     ctxA = player.context;
     await new Promise((res, rej) => { player.onInitialized(res); setTimeout(() => rej(new Error('audio init timeout')), 8000); });
-    player.onProgress((m) => { lastPos = { pos: m.pos, at: now() }; });
-    player.onEnded(() => { if (curT() > eng.endTime - 3) end(); });
-    player.play(xmData.slice(0));
-    silent = false;
-  } catch (e) { console.warn('audio unavailable, running silent:', e); silent = true; }
+    player.onProgress((m) => { if (clock.byAudio) audioErr = m.pos - (clock.pos + m.at - clock.t); });
+    player.onEnded(() => { if (playing && curT() > eng.endTime - 3) end(); });
+    player.play(xmData.slice(0)); player.pause();   // silent until clock.start()
+    clock.attach(ctxA, player); await clock.wake();
+  } catch (e) { console.warn('audio unavailable, running silent:', e); }
 }
 
-function end() { playing = false; setT(0); eng.seek(0); present(eng.bufs.SCREEN); ui(); status('end — press play to watch again'); if (player && !silent) { player.setPos(0); player.pause(); } }
+function end() { playing = false; clock.stop(); setT(0); eng.seek(0); present(eng.bufs.SCREEN); ui(); status('end — press play to watch again'); }
 
 async function play() {
-  if (!started) { started = true; $('start').hidden = true; await startAudio(); setT(0); eng.seek(0); }
-  else if (!silent) player.unpause();
-  setT(curT()); playing = true; ui();
+  if (!started) { started = true; $('start').hidden = true; setT(0); eng.seek(0); await startAudio(); opened = true; }
+  else if (!opened) return;   // the sound is starting, and playing with it
+  drawn = clock.read(); playing = true; clock.start(); ui();
 }
-function pause() { setT(curT()); playing = false; lastPos = null; if (!silent) player.pause(); ui(); }
+function pause() { const t = curT(); playing = false; clock.stop(); setT(t); ui(); }
 function toggle() { playing ? pause() : play(); }
 function seekTo(t) {
   t = Math.min(Math.max(0, t), eng.endTime - 0.05);
-  const was = playing; setT(t);
-  if (started && !silent) { player.setPos(t); lastPos = null; }
+  setT(t);
   $('busy').hidden = false;
-  setTimeout(() => { eng.seek(t); present(eng.bufs.SCREEN); $('busy').hidden = true; if (!was && started) { /* stay paused */ } }, 0);
+  setTimeout(() => { eng.seek(t); present(eng.bufs.SCREEN); $('busy').hidden = true; }, 0);
 }
 function chapterIndex(t) { let k = 0; chapters.forEach((c, i) => { if (t >= c.t - 0.001) k = i; }); return k; }
 function step(dir) {
@@ -95,23 +101,10 @@ function ui() {
 }
 
 let lastHud = 0;
-// reading outputLatency can freeze the page for good in Firefox, so it is not read there; the picture is then early by that (unmeasured) delay
-const FIREFOX = /firefox/i.test(navigator.userAgent);
-const latency = () => (ctxA ? (!FIREFOX && ctxA.outputLatency || 0) + (ctxA.baseLatency || 0) : 0);
-/** Demo time of this refresh.  The computer's clock drives it (Firefox's audio clock moves in steps) and is pulled to the position
- *  the music player reports, running at most 10% faster or slower: the time never goes back.  Off by more than 0.12 s: taken over. */
-function clock() {
-  const w = now(), t = curT(), dt = Math.min(w - tick, 0.1); tick = w;
-  if (silent || !playing || !lastPos || w - lastPos.at > 0.5) return t;   // no news (just resumed, or no sound)
-  const err = lastPos.pos + w - lastPos.at - latency() - t;
-  audioErr = err; setT(Math.abs(err) > 0.12 ? t + err : t + Math.max(-0.1 * dt, Math.min(0.1 * dt, err * dt * 6)));
-  return tBase;
-}
-let tick = 0, audioErr = 0;
-function frame() {
+function frame(ms) {
   requestAnimationFrame(frame);
   if (!eng || !started) return;
-  const t = clock();
+  const t = heard(clock.atRefresh(ms)); drawn = t;
   if (t >= eng.endTime) { end(); return; }
   if (playing) { // the picture depends on the demo time only: a fast screen shows some twice, a slow one skips some
     let p = pictureAt(t); const next = eng.k + 1, x = t * PICTURE_RATE;

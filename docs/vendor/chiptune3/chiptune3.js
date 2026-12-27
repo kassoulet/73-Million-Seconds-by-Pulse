@@ -139,6 +139,7 @@ export class ChiptuneJsPlayer {
 	setTempo(val) { this.postMsg('setCtl', {name:'play.tempo_factor', val:val}) }
 	setStereoSeparation(val) { this.postMsg('setStereoSeparation', val*1) }		// 0..200 default=100
 	setPos(val) { this.postMsg('setPos', val) }
+	setPosAt(pos, at) { this.postMsg('setPosAt', {pos, at}) }	// added for this port: at pos when the audio clock is at
 	setOrderRow(o,r) { this.postMsg('setOrderRow', {o,r}) }
 	setVol(val) { this.gain.gain.value = val }
 	selectSubsong(val) { this.postMsg('selectSubsong', val) }

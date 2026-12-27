@@ -1,5 +1,8 @@
 /*
 	AudioWorklet: DrSnuggles
+
+	Changed for this port (2026-12-27): the command setPosAt and jump(), and the audio clock's time in
+	the 'pos' message.  The rest is as published.
 */
 
 import libopenmptPromise from './libopenmpt.worklet.js'
@@ -55,6 +58,11 @@ class MPT extends AudioWorkletProcessor {
 	process(inputList, outputList, parameters) {
 		if (!this.modulePtr || !this.leftPtr || !this.rightPtr || this.paused) return true	//silence
 
+		if (this.jumpTo) {
+			this.jump(this.jumpTo.pos + Math.max(0, currentTime - this.jumpTo.at))
+			this.jumpTo = null
+		}
+
 		const left = outputList[0][0]
 		const right = outputList[0][1]
 
@@ -79,6 +87,7 @@ class MPT extends AudioWorkletProcessor {
 
 		let msg = {
 			cmd: 'pos',
+			at: currentTime + actualFramesPerChunk / sampleRate,	// the audio clock's time that pos belongs to
 			pos: libopenmpt._openmpt_module_get_position_seconds(this.modulePtr),
 			// pos in song
 			order: libopenmpt._openmpt_module_get_current_order(this.modulePtr),
@@ -99,6 +108,22 @@ class MPT extends AudioWorkletProcessor {
 		this.port.postMessage( msg )
 
 		return true // def. needed for Chrome
+	}
+
+	// openmpt_module_set_position_seconds goes to the start of the first row at or after the time, up to a
+	// row's length (0.3 s) late.  Start from a row before it instead and render up to the time unheard.
+	jump(seconds) {
+		let from, back = 0
+		do {
+			back += 0.25
+			from = libopenmpt._openmpt_module_set_position_seconds(this.modulePtr, Math.max(0, seconds - back))
+		} while (from > seconds && back < seconds)
+		let skip = Math.round((seconds - from) * sampleRate)
+		while (skip > 0) {
+			const n = libopenmpt._openmpt_module_read_float_stereo(this.modulePtr, sampleRate, Math.min(skip, 128), this.leftPtr, this.rightPtr)
+			if (n == 0) break
+			skip -= n
+		}
 	}
 
 	handleMessage_(msg) {
@@ -161,6 +186,9 @@ class MPT extends AudioWorkletProcessor {
 			case 'setPos':
 				if (!this.modulePtr) return
 				libopenmpt._openmpt_module_set_position_seconds(this.modulePtr, v)
+				break
+			case 'setPosAt':	// {pos, at}: be at pos (s) when currentTime is at, exactly
+				this.jumpTo = v
 				break
 			case 'setOrderRow':
 				if (!this.modulePtr) return
