@@ -46,11 +46,10 @@ out = h1*A + h2*B + h3*tsA + h4*tdB;
 </pre>
 <p>Orientation: heading / pitch / bank (degrees) become <code>R = Ry(h)&middot;Rx(p)&middot;Rz(b)</code>; the camera matrix of the original is this matrix with its
 second column negated (screen y points down), and a vertex is brought to camera space with <code>R<sup>T</sup>(p - eye)</code>. Screen position is
-<code>160 + x*359.37/z</code>, <code>100 + y*359.37/z</code> (zoom factor stored at camera <code>+0x20</code>). Over all 789 vertices of the aziz sphere the port agrees with the
-original to a median of 0.0002 pixels.</p>
+<code>160 + x*359.37/z</code>, <code>100 + y*359.37/z</code> (zoom factor stored at camera <code>+0x20</code>). Since 2026-12-27 the port follows the original's float32 stores, and camera, corners and normals are equal bit by bit in the pictures compared.</p>
 <dl class="facts">
 <dt>Script</dt><dd><code>addEvent 0 scene NAME {in} {out} {file speed offset}</code></dd>
 <dt>Parameters</dt><dd>speed = scene frames per second, offset = first scene frame</dd>
-<dt>Module</dt><dd><code>docs/js/fx/3d/anim.js</code>, <code>docs/js/fx/3d/math3d.js</code></dd>
+<dt>Module</dt><dd><code>docs/js/fx/3d/anim.js</code>, <code>docs/js/fx/3d/matrix.js</code></dd>
 </dl>
 </section>

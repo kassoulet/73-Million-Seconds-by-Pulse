@@ -23,6 +23,11 @@ export class Corners {
     this.out[i] = (px >= w ? RIGHT : 0) | (-px >= w ? LEFT : 0) | (py >= h ? BOTTOM : 0) | (-py >= h ? TOP : 0) | (z < NEAR ? BEHIND : 0);
     if (z >= NEAR) { const iz = 1 / z; this.sx[i] = this.x[i] * zoom * iz + this.halfW; this.sy[i] = this.y[i] * zoomY * iz + this.halfH; }
   }
+  /** the same for a corner that is not one of the object's own (0x588d8): here x*zoom is stored first */
+  finishExtra(i) {
+    this.finish(i); if (this.z[i] < NEAR) return;
+    const iz = 1 / this.z[i]; this.sx[i] = f32(this.x[i] * this.zoom) * iz + this.halfW; this.sy[i] = iz * f32(this.y[i] * this.zoomY) + this.halfH;
+  }
   /** the corners of a clipped polygon are projected again, with 1/z as a float32, and kept on the screen (0x589bc); the shared corners stay so */
   again(i) {
     const iz = f32(1 / this.z[i]), sx = f32(this.x[i] * this.zoom * iz + this.halfW), sy = f32(this.y[i] * this.zoomY * iz + this.halfH);

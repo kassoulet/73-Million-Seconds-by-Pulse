@@ -442,8 +442,7 @@ and white never reaches 255. <code>colordistort</code> is
 memset to 0 (its parameter is parsed and ignored). <code>blit</code>
 between equal depths is a memcpy; from 32 to 8 bit it gives
 <code>(r&gt;&gt;2) + (g&gt;&gt;1) + (b&gt;&gt;2)</code>, each part cut
-off on its own (found by comparing buffers, 0 of 64000 pixels differ in
-each of the 3 pictures compared; the converter itself was not read).</p>
+off on its own (0xac5c5; four pixels at a time at 0xac627).</p>
 <h2 id="3-the-3d-scenes-scene-effect">3. The 3D scenes
 (<code>scene</code> effect)</h2>
 <p>The demo has its own 3D engine, with formats made by the group's
@@ -472,10 +471,10 @@ splines with LightWave's frame-spacing correction:</p>
 <span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>tsA <span class="op">=</span> (aP<span class="op">*</span>(A<span class="op">-</span>prev) <span class="op">+</span> aN<span class="op">*</span>(B<span class="op">-</span>A)) <span class="op">*</span> N1<span class="op">/</span>(B<span class="op">.</span><span class="at">frame</span><span class="op">-</span>prev<span class="op">.</span><span class="at">frame</span>)<span class="op">;</span></span>
 <span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>tdB <span class="op">=</span> (bP<span class="op">*</span>(B<span class="op">-</span>A) <span class="op">+</span> bN<span class="op">*</span>(next<span class="op">-</span>B)) <span class="op">*</span> N1<span class="op">/</span>(next<span class="op">.</span><span class="at">frame</span><span class="op">-</span>A<span class="op">.</span><span class="at">frame</span>)<span class="op">;</span></span>
 <span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>out <span class="op">=</span> h1<span class="op">*</span>A <span class="op">+</span> h2<span class="op">*</span>B <span class="op">+</span> h3<span class="op">*</span>tsA <span class="op">+</span> h4<span class="op">*</span>tdB<span class="op">;</span></span></code></pre></div>
-<p><em>Accuracy:</em> camera of aziz1 matched at 12 test frames to &lt;
-1e-4; over the 789 vertices of the aziz sphere the projected positions
-agree with the original to a median of 0.0002 pixels. This is a
-numerical match in floating point, not a bit-exact one.</p>
+<p><em>Accuracy:</em> every matrix product and corner is computed in the
+original's order with its float32 stores
+(<code>docs/js/fx/3d/matrix.js</code>): camera, corners and normals are
+bit-equal in the pictures compared.</p>
 <p><strong>Rasteriser.</strong> Per frame: evaluate tracks, transform
 every vertex to camera space, project (<code>x = X*zoom/Z + w/2</code>),
 sort polygons into <strong>1024 depth buckets</strong> (linked list per
@@ -532,15 +531,19 @@ the test uses it like that, so some faces are missing and some back
 faces are drawn; the port does the same. The faces of all objects are
 sorted together by the sum of their three depths (0x895c8), without a
 depth buffer.</p>
-<p><strong>Status.</strong> Camera and corners agree with the original's
-memory to about 1e-5. After a scene call 0 to 36 of 64000 pixels differ
-in the ten calls compared (<code>tools/cmp-scene.mjs</code>), by at most
-9 levels. The 8 bit rendering of <code>smoke.exp</code> into
-<code>SCREEN8</code> draws nothing: the drawing loop only knows 16 and
-32 bit buffers (0x2bbdb). The emulation snapshot lacked the x87 control
-word at first, so Unicorn ran with 24-bit precision and the magic-number
-conversion (asm write-up, section 6) gave 0; <code>FPCW = 0x37f</code>
-fixed it.</p>
+<p><strong>Status.</strong> Camera, corners and normals are equal to the
+original's memory bit by bit, and 0 of 64000 pixels differ after the
+scene calls compared (<code>tools/cmp-scene.mjs</code>, pictures 20 to
+8001). This needed the original's own order of additions and its float32
+stores after every matrix step. The 8 bit rendering of
+<code>smoke.exp</code> into <code>SCREEN8</code> draws nothing: the
+drawing loop only knows 16 and 32 bit buffers (0x2bbdb). The emulation
+snapshot lacked the x87 control word at first, so Unicorn ran with
+24-bit precision and the magic-number conversion (asm write-up, section
+6) gave 0. The program loads 0x127f itself (53 bits, word at 0xcdd80):
+with that value set again after loading the snapshot the reference is
+right (0x37f, used until 2026-12-27, keeps 11 more bits in the registers
+and moved single pixels).</p>
 <h2 id="4-feedback-effects">4. Feedback effects</h2>
 <h3
 id="radialblur---in-place-zoom-feedback-exact-5-consecutive-frames-0-of-64000-bytes-differ">radialblur
@@ -778,8 +781,8 @@ right-most columns differ</td>
 </tr>
 <tr>
 <td>blit 32 to 8 bit</td>
-<td>exact on 3 pictures (rule fitted, not read in the code); 8 to 32 bit
-exact on 4</td>
+<td>exact; rule read at 0xac5c5 / 0xac627; 8 to 32 bit exact on 4
+pictures</td>
 </tr>
 <tr>
 <td>radialblur, echo, echo4, echo6, reebok, parasite, playrgbani</td>
@@ -792,22 +795,22 @@ cubes</td>
 </tr>
 <tr>
 <td>3D transforms / animation</td>
-<td>camera and corners within 1e-5 of the original's memory, not bit
-exact</td>
+<td>camera, corners and normals equal to the original's memory bit by
+bit in the 9 pictures compared (since 2026-12-27)</td>
 </tr>
 <tr>
 <td>aziz1 shadow-volume beams</td>
-<td>0 to 6 of 64000 values differ in the 4 pictures compared</td>
+<td>0 of 64000 values differ in the 6 pictures compared</td>
 </tr>
 <tr>
 <td>8 bit <code>smoke.exp</code> scene</td>
 <td>draws nothing, as the original</td>
 </tr>
 <tr>
-<td>32 bit scenes <code>aziz2</code>, <code>vol</code></td>
-<td>0 to 36 of 64000 pixels differ in the 6 pictures compared;
-<code>obj1</code> 4 and <code>box3</code> 1 pixel in the one picture
-compared of each</td>
+<td>32 bit scenes <code>aziz2</code>, <code>box3</code></td>
+<td>0 of 64000 pixels differ in the 8 pictures compared;
+<code>vol</code>, <code>obj1</code>, <code>box2</code>: see the windows
+in <code>README.md</code></td>
 </tr>
 </tbody>
 </table>

@@ -400,12 +400,12 @@ dword equals <code>round(x * 65536)</code>. The edge setup of the sprite
 blitter (0x58f04, <code>fadd [0xc88b4]</code>) and the reebok corner
 grid use the same trick, and ceil is
 <code>add ebx, 0xffff; sar ebx, 16</code> (0x58f94). The trick
-<strong>requires the x87 precision control at 53/64 bits</strong>: the
-first golden frames of the 3D scenes were black because the Unicorn
-snapshot restored the CPU registers but not the FPU control word (FPCW 0
-= 24-bit precision), so the sum was rounded to single precision and
-every fixed-point value became 0 (fix: <code>FPCW = 0x37f</code>, see
-<code>re/NOTES.md</code>).</p>
+<strong>requires the x87 precision control at 53 bits</strong> (what the
+program sets: 0x127f): the first golden frames of the 3D scenes were
+black because the Unicorn snapshot restored the CPU registers but not
+the FPU control word (FPCW 0 = 24-bit precision), so the sum was rounded
+to single precision and every fixed-point value became 0 (fix:
+<code>FPCW = 0x37f</code>, see <code>re/NOTES.md</code>).</p>
 <p>The other conversion in the engine is the C-cast helper
 <code>ftol</code> at 0x1ed6a, which does the usual Watcom dance (set the
 rounding bits of the control word with

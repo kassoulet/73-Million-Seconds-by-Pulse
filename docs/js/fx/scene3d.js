@@ -294,7 +294,7 @@ function beams(buf, scene, faces, order) {
   for (let k = 0; k < faces.n; k++) {
     const o = scene.objects[faces.obj[order[k]]], t = faces.face[order[k]] * 3, I = o.mesh.indices, c = o.corners, v = [I[t], I[t + 1], I[t + 2]];
     let L = polygon(); L[0] = v[0]; L[1] = v[1]; L[2] = v[2]; c.next = c.count; beamPolygon(buf, c, 3, 7);
-    c.next = c.count; const shadow = v.map((i) => { const j = c.next++; c.x[j] = (c.x[i] - lx) * SHADOW + c.x[i]; c.y[j] = (c.y[i] - ly) * SHADOW + c.y[i]; c.z[j] = (c.z[i] - lz) * SHADOW + c.z[i]; c.finish(j); return j; });
+    c.next = c.count; const shadow = v.map((i) => { const j = c.next++; c.x[j] = (c.x[i] - lx) * SHADOW + c.x[i]; c.y[j] = (c.y[i] - ly) * SHADOW + c.y[i]; c.z[j] = (c.z[i] - lz) * SHADOW + c.z[i]; c.finishExtra(j); return j; });
     const mark = c.next;
     for (const [p, q] of SIDES) { c.next = mark; L = polygon(); L[0] = v[p]; L[1] = v[q]; L[2] = shadow[p]; L[3] = shadow[q]; beamPolygon(buf, c, 4, 2); }
   }
@@ -330,7 +330,7 @@ function quickNormals(m, N, F) {
   for (let t = 0; t < I.length; t += 3) {
     const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
     const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
-    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, r = rsqrt(nx * nx + ny * ny + nz * nz);
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, r = rsqrt(nx * nx + nz * nz + ny * ny);
     F[t] = nx * r; F[t + 1] = ny * r; F[t + 2] = nz * r;
     for (let k = 0; k < 3; k++) { N[a + k] += F[t + k]; N[b + k] += F[t + k]; N[c + k] += F[t + k]; }
   }
@@ -349,7 +349,7 @@ FX.register('displace247', {
     for (let i = 0; i < n * 3; i++) c[i % 3] += P[i];                     // the sums are kept in float32
     for (let k = 0; k < 3; k++) c[k] /= n;
     for (let i = 0; i < n * 3; i++) rel[i] = P[i] - c[i % 3];
-    for (let i = 0; i < n; i++) { const x = rel[i * 3], y = rel[i * 3 + 1], z = rel[i * 3 + 2]; dist[i] = Math.sqrt(x * x + y * y + z * z); }
+    for (let i = 0; i < n; i++) { const j = i * 3; dist[i] = Math.sqrt((P[j + 1] - c[1]) * rel[j + 1] + rel[j] * rel[j] + (P[j + 2] - c[2]) * rel[j + 2]); }   // 0x14ec9: half of each product still unrounded
     return { obj, c, rel, dist, out: new Float32Array(n * 3), N: new Float32Array(n * 3), F: new Float32Array(obj.mesh.indices.length), e: a.slice(2, 5).map((s) => ctx.expr(s)) };
   },
   run(st, ev) {

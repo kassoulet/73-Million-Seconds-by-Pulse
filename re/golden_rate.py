@@ -36,13 +36,16 @@ for a in sys.argv[3:]:
 W.sort(); step=lead=int(rate/2)
 FIRE=sorted({math.ceil(TIMES[int(m[1])][int(m[2])]*rate-1e-6) for m in re.finditer(r'^\s*(\d+)\s+(\d+)\s+\S',open(H+'/../docs/assets/script.unr',encoding='latin1').read(),re.M)})
 FIRE=sorted({x-d for x in FIRE for d in (0,1)})       # also the picture before: an event's last run is right before its deletion (echo6 and echo4 share the texture scroll 0xc8a2c)
-K=[FROM]; f=[None]; n=[0]
+K=[FROM]; f=[None]; n=[0]; HASH=open(os.environ['HASH'],'w') if os.environ.get('HASH') else None
+if HASH: import zlib,numpy as np
 def start():
     k=K[0]; checkpoint(k)
-    if k<0 or not W or k>=W[0][0]-lead or 6180<=k<7425 or 9443<=k: K[0]+=1       # 6182-7424: the flare particles draw random numbers at every picture, echo4 and echo6 use what follows; from 9445 on these two add up their turn and texture scroll picture by picture in float32, and so does reebok with its six phases
+    if k<0 or not W or HASH or k>=W[0][0]-lead or 6180<=k<7425 or 9443<=k<13211 or 14800<=k<16443: K[0]+=1       # 6182-7424: the flare particles draw random numbers at every picture, echo4 and echo6 use what follows; from 9445 on these two add up their turn and texture scroll picture by picture in float32; 14828-16442: so does reebok with its six phases
     else: K[0]=min([k+step,max(k+1,W[0][0]-lead)]+[x for x in FIRE if x>k][:1])
     setclock(K[0]/rate)
 def present():
+    if HASH and K[0]>0:                                 # HASH=file: every picture is drawn and its CRC-32 (B, G, R, 0) written, for tools/cmp-hash.mjs
+        a=np.frombuffer(bytes(mu.mem_read(struct.unpack('<I',bytes(mu.mem_read(B+0x10cd70,4)))[0],256000)),np.uint32)&0xffffff; HASH.write('%d %08x\n'%(K[0],zlib.crc32(a.tobytes()))); HASH.flush()
     if not W: mu.emu_stop(); return
     k0,c,s=W[0]
     if K[0]<k0: return

@@ -59,7 +59,7 @@ Pipeline: 0xe3c7 -> 0x4fa0 (time, tracks) -> 0x2b21f (render): objects 0x5852a, 
 * **Sorting**: faces of all objects in one list, key = top 20 bits of float32((z0+z1+z2)*2000) (0x895c8, 0x10d960), far to near, ties in file order.
 * **Environment map**: 128 + 127*n (0xbac84), not 127.5. Shading mode 3 loads uv*255 per face (0x2a1c9).
 * **Edge set-up** (0x613ee-0x61402, the same in 0x6f75c): for a flat bottom the x of the middle corner ends up as the height of the lower part. Kept. Edge, u and v stay in the register with 1.5*2^36 added, i.e. with 27 fraction bits.
-* **Blending**: colour floor((c & ~3)*a/255), background floor(i*(1 - a*f32(1/255))). Fitted: equal to both tables in memory (a = 7 and 57), the code that builds them was not read.
+* **Blending**: colour floor((c & ~3)*a/255), background floor(i*(1 - a*f32(1/255))). Read at 0x22e6d-0x23035 (section of 2026-12-27, afternoon).
 * All three v equal: one or more v get -1 depending on which u are equal (0x27c63), and that stays in the corner.
 * Buffers of 8 bit: the draw loop has no case for them (0x2bbdb), nothing is drawn.
 `tools/raster-ref.json`: triangles of the demo with a checksum of the original filler's result (0x612fc, 0x6f75c called through `harness.py`).
@@ -95,4 +95,7 @@ Pipeline: 0xe3c7 -> 0x4fa0 (time, tracks) -> 0x2b21f (render): objects 0x5852a, 
 * **Blend tables**: 0x22e6d - 0x23035: w = f32(opacity * (1/255)), background trunc(i * (1 - w)), colour trunc(c6 * f32(w * 4)). The old formula (f32(1/255) first) gave the same tables for the weights used; for all weights 1-255 it is wrong in 255 of 65280 entries.
 * **Blit 32 to 8 bit**: 0xac5c5 / 0xac627: (b >> 2) + (g >> 1) + (r >> 2), as fitted before.
 * **reebok** adds up its six phases per picture in float32: a reference that leaps after 13211 shows 1 to 8 other pixels per picture. `golden_rate.py` draws every picture from 9443 on now.
-* **Not reproduced**: a flare whose upper edge rounds onto a row centre reads texture row 255, which is behind the 128 x 128 texture in the original's memory (heap contents of other files): 6242 (51 pixels) and 6315 (610 pixels after the blur).
+* **Not reproduced**: a sprite whose upper edge rounds onto a row centre reads texture row 255, behind the 128 x 128 texture (page at 0x1f55790, pointer patched into 0x5996a): heap bookkeeping, addresses included. Pictures 6242 (51 pixels), 6315 (610 after the blur), 16529 (5).
+* **Projection of extra corners and sprites** (0x588d8): x*zoom is stored as float32 before it is multiplied by 1/z; the object's own corners (0x89206) are not. Beams of picture 69, volumesprites of window 34.30.
+* **displace247 and its normals**: distance = sqrt(y*f32(y) + f32(x)^2 + z*f32(z)) (0x14ec9), squared length of a face normal summed x, z, y (0x531bd): window 28.30.
+* With `HASH=file` `golden_rate.py` writes the CRC of every picture, `../tools/cmp-hash.mjs` compares them.

@@ -104,7 +104,7 @@ broken** (`mov dl,[esi]` then `xor edx,edx`), so the -2.0 coefficient contribute
 `interpolator` integrates a delta-coded 16 bit buffer row by row (`acc += d; out = acc>>>0 > 255 ? 255 : acc`): see section 3, it is the reader for the beam scene. `palette` converts 8 to 32 bit from a raw
 VGA DAC dump of 6 bit components with `(r<<16|g<<8|b) << 2`, so 63 becomes 252 and white never reaches 255. `colordistort` is `out = m2.bin[in]` on bytes. `fillbuffer` is a memset to 0
 (its parameter is parsed and ignored). `blit` between equal depths is a memcpy; from 32 to 8 bit it gives
-`(r>>2) + (g>>1) + (b>>2)`, each part cut off on its own (found by comparing buffers, 0 of 64000 pixels differ in each of the 3 pictures compared; the converter itself was not read).
+`(r>>2) + (g>>1) + (b>>2)`, each part cut off on its own (0xac5c5; four pixels at a time at 0xac627).
 
 ## 3. The 3D scenes (`scene` effect)
 
@@ -124,8 +124,7 @@ tdB = (bP*(B-A) + bN*(next-B)) * N1/(next.frame-A.frame);
 out = h1*A + h2*B + h3*tsA + h4*tdB;
 ```
 
-*Accuracy:* camera of aziz1 matched at 12 test frames to < 1e-4; over the 789 vertices of the aziz sphere the projected positions agree with the original to a median of 0.0002 pixels. This is a numerical
-match in floating point, not a bit-exact one.
+*Accuracy:* every matrix product and corner is computed in the original's order with its float32 stores (`docs/js/fx/3d/matrix.js`): camera, corners and normals are bit-equal in the pictures compared.
 
 **Rasteriser.** Per frame: evaluate tracks, transform every vertex to camera space, project (`x = X*zoom/Z + w/2`), sort polygons into **1024 depth buckets** (linked list per bucket, far to near, painter's algorithm, no z-buffer), call one of ~25 hand-written
 scanline fillers chosen from depth/shading/transparency. The demo uses two: the textured alpha-blended `0x6f75c` for 32 bit scenes (environment mapping: the camera-space vertex normal selects the texel, `u = 128 + 127*n.x`, `v = 128 + 127*n.y`
@@ -149,7 +148,7 @@ real side would. The port first drew the correct outline, and the beams came out
 `(v0 - e)·n >= 0` (0x8910f). For LightWave scenes `e` is the camera position with all three signs reversed, and the test uses it like that, so some faces are missing and some back faces are drawn; the port does the same. The faces of all objects
 are sorted together by the sum of their three depths (0x895c8), without a depth buffer.
 
-**Status.** Camera and corners agree with the original's memory to about 1e-5. After a scene call 0 to 36 of 64000 pixels differ in the ten calls compared (`tools/cmp-scene.mjs`), by at most 9 levels.
+**Status.** Camera, corners and normals are equal to the original's memory bit by bit, and 0 of 64000 pixels differ after the scene calls compared (`tools/cmp-scene.mjs`, pictures 20 to 8001). This needed the original's own order of additions and its float32 stores after every matrix step.
 The 8 bit rendering of `smoke.exp` into `SCREEN8` draws nothing: the drawing loop only knows 16 and 32 bit buffers (0x2bbdb). The emulation snapshot lacked the x87 control word at first, so Unicorn ran with 24-bit precision and the
 magic-number conversion (asm write-up, section 6) gave 0. The program loads 0x127f itself (53 bits, word at 0xcdd80): with that value set again after loading the snapshot the reference is right (0x37f, used until 2026-12-27, keeps 11 more bits in the registers and moved single pixels).
 
@@ -273,12 +272,12 @@ The two end rotations (`box2.exp`, `box3.exp`) were read from memory.
 |---|---|
 | fade, xfade, blend, interpolator, palette, colordistort, matrix, lowpass 32 bit | byte exact vs original |
 | lowpass 8 bit | exact if scratch-row state equals the original's, else the 4 right-most columns differ |
-| blit 32 to 8 bit | exact on 3 pictures (rule fitted, not read in the code); 8 to 32 bit exact on 4 |
+| blit 32 to 8 bit | exact; rule read at 0xac5c5 / 0xac627; 8 to 32 bit exact on 4 pictures |
 | radialblur, echo, echo4, echo6, reebok, parasite, playrgbani | pixel exact on 3 - 5 captured frames each |
 | flares blitter, volumesprites blitter, volumes, metaballs, marching cubes | bit-identical on the tested inputs |
-| 3D transforms / animation | camera and corners within 1e-5 of the original's memory, not bit exact |
-| aziz1 shadow-volume beams | 0 to 6 of 64000 values differ in the 4 pictures compared |
+| 3D transforms / animation | camera, corners and normals equal to the original's memory bit by bit in the 9 pictures compared (since 2026-12-27) |
+| aziz1 shadow-volume beams | 0 of 64000 values differ in the 6 pictures compared |
 | 8 bit `smoke.exp` scene | draws nothing, as the original |
-| 32 bit scenes `aziz2`, `vol` | 0 to 36 of 64000 pixels differ in the 6 pictures compared; `obj1` 4 and `box3` 1 pixel in the one picture compared of each |
+| 32 bit scenes `aziz2`, `box3` | 0 of 64000 pixels differ in the 8 pictures compared; `vol`, `obj1`, `box2`: see the windows in `README.md` |
 
 The golden harness renders at 0.2 s per frame and can only be started from t=0 (the script consumes one command per frame) or with the `COARSE` fast-forward; feedback effects therefore need a warm-up (`render.mjs --warm=1.5`) before a frame can be compared at an arbitrary time.

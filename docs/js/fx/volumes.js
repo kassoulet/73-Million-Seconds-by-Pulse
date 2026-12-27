@@ -336,7 +336,8 @@ FX.register('volumesprites', {
       const cx = f32(a1 * py + a0 * px + a2 * pz + a3), cy = f32(b1 * py + b0 * px + b2 * pz + b3);
       const size = f32(a * (150 / cz));                                            // 0x192b0
       if (size < 3.5) continue;
-      blitSprite(out.data, W, H, st.tex, st.pal, f32(cx * zoom / cz + W * 0.5), f32(cy * zoomY / cz + H * 0.5), size, 128, 128);
+      const near = 1 / cz;                                                           // 0x5891a - 0x5893a
+      blitSprite(out.data, W, H, st.tex, st.pal, f32(f32(cx * zoom) * near + W * 0.5), f32(f32(cy * zoomY) * near + H * 0.5), size, 128, 128);
     }
   },
 });

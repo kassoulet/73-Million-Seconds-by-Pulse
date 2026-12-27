@@ -7,9 +7,9 @@ painter's algorithm; the original even prints "RSorting range exceeded" when a b
 the textured, alpha blended filler <code>0x6f75c</code> for the 32-bit scenes (affine u,v taken from an environment map: the camera-space vertex normal selects the texel,
 <code>u = 128 + 127*n.x</code>, <code>v = 128 + 127*n.y</code> on a 256x256 texture such as <code>echo.png</code>), and the <em>beam</em> filler <code>0x612fc</code> for the 16-bit target of <code>aziz1.lwe</code>.</p>
 <p>All fillers convert floats to 16.16 fixed point with the classic <em>magic number</em> trick: adding 1.5*2<sup>36</sup> (<code>[0xc8c30]</code> = 0x51c00000) to a float leaves the 16.16 fixed-point value in
-the low dword of the double that is then stored. This only works with the x87 precision control set to 53/64 bits. <strong>This is why the first golden frames of the 3D scenes were black</strong>:
+the low dword of the double that is then stored. This only works with the x87 precision control set to 53 bits (with 64 more bits stay in the register). <strong>This is why the first golden frames of the 3D scenes were black</strong>:
 the emulation snapshot restored the CPU registers but not the FPU control word, so Unicorn ran with FPCW=0 (24-bit precision, all exceptions unmasked), the sum was rounded to single precision,
-the fixed-point value became 0 and every triangle was empty. Setting <code>FPCW = 0x37f</code> after loading the snapshot (<code>re/emucore.py</code>) fixed it.</p>
+the fixed-point value became 0 and every triangle was empty. The program itself loads <code>0x127f</code> (53 bits, <code>0x805ed</code>); <code>re/emucore.py</code> now sets that value again after loading the snapshot (until 2026-12-27 it set 0x37f, which moved single pixels).</p>
 <h4>Beams = shadow volumes accumulated as scanline deltas</h4>
 <p>For a scene loaded with the flag <code>i</code> and after <code>beamson</code>, the polygons of the object are not drawn. Instead, for every polygon the three side quads of the prism obtained by
 pushing each vertex away from the first light (<code>v + (v - L) * 9999</code>) are rasterised into a 16-bit buffer with the filler below, which does not store pixels at all: it adds <code>k</code> to the first pixel
