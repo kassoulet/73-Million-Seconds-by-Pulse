@@ -126,7 +126,7 @@ out = h1*A + h2*B + h3*tsA + h4*tdB;
 match in floating point, not a bit-exact one.
 
 **Rasteriser.** Per frame: evaluate tracks, transform every vertex to camera space, project (`x = X*zoom/Z + w/2`), sort polygons into **1024 depth buckets** (linked list per bucket, far to near, painter's algorithm, no z-buffer), call one of ~25 hand-written
-scanline fillers chosen from depth/shading/transparency. The demo uses two: the textured alpha-blended `0x6f75c` for 32 bit scenes (environment mapping: the camera-space vertex normal selects the texel, `u = 128 + 127.5*n.x`, `v = 128 + 127.5*n.y`
+scanline fillers chosen from depth/shading/transparency. The demo uses two: the textured alpha-blended `0x6f75c` for 32 bit scenes (environment mapping: the camera-space vertex normal selects the texel, `u = 128 + 127*n.x`, `v = 128 + 127*n.y`
 on `echo.png`/`echo2.png`) and the *beam* filler `0x612fc`.
 
 Scenes: `aziz1/aziz2` (0 - 40 s, speed 32, start frame 200): a 789-vertex bubble sphere that never moves, a light on a 12-key spline, a camera on 10 keys diving through it. `vol.lwe` (4 fps): 68 vertices, 34 triangles. `smoke.exp` (69 fps): a GeoSphere, a tunnel camera on 6 keys and
@@ -135,22 +135,21 @@ with `displace247` pulsing the vertices: `v' = c + (v - c)(1 + 0.15 sin(|v-c|*1.
 
 ### Light shafts of the first scene: shadow volumes as scanline deltas
 
-`aziz1.lwe` is loaded with flag `i` into the 16 bit buffer and, after `beamson`, its polygons are not drawn. For each polygon the three side quads of the prism made by pushing each vertex away from the light
-(`v + (v - L)*9999`) are rasterised with a filler that stores no pixels: it adds `k` at the first pixel of each span and subtracts it after the last one.
+`aziz1.lwe` is loaded with flag `i` into the 16 bit buffer and, after `beamson`, its polygons are not drawn. Each visible polygon is pushed away from the light (`shadow = v + (v - L)*9999`, 0xb9001) and the polygon itself plus the
+three sides of the prism are rasterised with a filler that stores no pixels: it adds `k` at the first pixel of each span and subtracts it after the last one (`k` = 7 for the polygon, 2 for a side).
 
-```js
-function spanDelta(y, xl, ul, vl, xr) {
-  let x0 = q(xl), x1 = q(xr); if (x1 <= x0) return;
-  const p = y * _W; _dst[p + x0] += _k; if (x1 < _W) _dst[p + x1] -= _k;   // Uint16Array wraps like the original
-}
-```
+`interpolator` then does the row prefix sum, which turns the deltas into "how many shadow-volume faces cover this pixel" - the radial light shafts - via `lowpass` and `medusa.pal`.
 
-`interpolator` then does the row prefix sum, which turns the deltas into "how many shadow-volume faces cover this pixel" - the radial light shafts - via `lowpass` and `medusa.pal`. In the original, every row of the delta buffer sums to exactly 0 and deltas are multiples of 2 (the weight of a prism quad;
-weight 7 for the polygon itself).
+**The look comes from an accident.** The code at 0x2b874 lists the corners of a side as v0, v1, shadow0, shadow1. That is not the outline of the side but a crossed "bow tie", and the triangles cut from it cover different pixels than the
+real side would. The port first drew the correct outline, and the beams came out far too bright (mean error 53 of 255). With the original's order the 16 bit buffer matches to 0 to 6 of 64000 values.
 
-**Honest status: this scene is approximate.** The port reproduces the structure (dark core, radial wedges) but not the pixels: the original rejects quads that have a vertex behind the camera through an outcode flag and re-uses stale screen coordinates, which could
-not be reproduced (measured: mean integrated value 32 in the original, 55 in the port, mean absolute difference 26). The 8 bit rendering of `smoke.exp` into `SCREEN8` uses the texture luminance as palette index, also noted as an approximation. The 32 bit environment-mapped scenes
-were compared by eye against golden frames. The golden-frame harness initially rendered the 3D scenes black: the emulation snapshot lacked the x87 control word, so Unicorn ran with 24-bit precision and the magic-number conversion (asm write-up, section 9) gave 0; `FPCW = 0x37f` fixed it.
+**Clipping and visibility.** Polygons are clipped in camera space, in the order near, left, right, top, bottom (0x60d90, 0x8bb50), and every corner is projected again afterwards and clamped to the screen (0x589bc). A face is skipped when
+`(v0 - e)·n >= 0` (0x8910f). For LightWave scenes `e` is the camera position with all three signs reversed, and the test uses it like that, so some faces are missing and some back faces are drawn; the port does the same. The faces of all objects
+are sorted together by the sum of their three depths (0x895c8), without a depth buffer.
+
+**Status.** Camera and corners agree with the original's memory to about 1e-5. After a scene call 0 to 36 of 64000 pixels differ in the ten calls compared (`tools/cmp-scene.mjs`), by at most 9 levels.
+The 8 bit rendering of `smoke.exp` into `SCREEN8` draws nothing: the drawing loop only knows 16 and 32 bit buffers (0x2bbdb). The emulation snapshot lacked the x87 control word at first, so Unicorn ran with 24-bit precision and the
+magic-number conversion (asm write-up, section 6) gave 0; `FPCW = 0x37f` fixed it.
 
 ## 4. Feedback effects
 
@@ -272,9 +271,9 @@ The last scene draws no polygons (`renderoff`). For each voxel with `35*value >=
 | blit between different depths | assumed rule, not verified |
 | radialblur, echo, echo4, echo6, reebok, parasite, playrgbani | pixel exact on 3 - 5 captured frames each |
 | flares blitter, volumesprites blitter, volumes, metaballs, marching cubes | bit-identical on the tested inputs |
-| 3D transforms / animation | numerically close (median 0.0002 px), not bit exact |
-| aziz1 shadow-volume beams | structural match only (mean abs diff 26 on the integrated buffer) |
-| 8 bit `smoke.exp` scene | approximation (texture luminance as index) |
-| 32 bit env-mapped scenes | compared by eye with golden frames |
+| 3D transforms / animation | camera and corners within 1e-5 of the original's memory, not bit exact |
+| aziz1 shadow-volume beams | 0 to 6 of 64000 values differ in the 4 pictures compared |
+| 8 bit `smoke.exp` scene | draws nothing, as the original |
+| 32 bit scenes `aziz2`, `vol` | 0 to 36 of 64000 pixels differ in the 6 pictures compared; `obj1` and `box3` further off (README) |
 
 The golden harness renders at 0.2 s per frame and can only be started from t=0 (the script consumes one command per frame) or with the `COARSE` fast-forward; feedback effects therefore need a warm-up (`render.mjs --warm=1.5`) before a frame can be compared at an arbitrary time.

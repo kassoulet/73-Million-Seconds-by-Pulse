@@ -108,8 +108,9 @@ export class Engine {
         this.events.push(ev); this.events.sort((p, q) => p.layer - q.layer || p.seq - q.seq); break;
       }
       case 'deleteevent': {
-        const [l, n] = a; const i = this.events.findIndex((e) => e.layer === +l && e.name.toLowerCase() === n.toLowerCase());
-        if (i >= 0) { const e = this.events[i]; if (e.impl && e.impl.free) e.impl.free(e.state, e, ctx); this.events.splice(i, 1); }
+        const [l, n] = a, gone = (e) => e.layer === +l && e.name.toLowerCase() === n.toLowerCase();     // every event of that name (loop 0x4688 - 0x46e4)
+        for (const e of this.events) if (gone(e) && e.impl && e.impl.free) e.impl.free(e.state, e, ctx);
+        this.events = this.events.filter((e) => !gone(e));
         break;
       }
       case 'changebuffers': { // layer name {in} {out}

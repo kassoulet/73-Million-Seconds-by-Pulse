@@ -7,6 +7,9 @@
   <title>73 million seconds (pULSe, 1998) - asm snippets worth
 reading</title>
   <style>
+    /* Default styles provided by pandoc.
+    ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+    */
     code{white-space: pre-wrap;}
     span.smallcaps{font-variant: small-caps;}
     div.columns{display: flex; gap: min(4vw, 1.5em);}
@@ -484,6 +487,10 @@ shadow-volume faces falls out of the 16 bit wrap-around of the deltas.
 The <code>interpolator</code> loop itself clamps with a single unsigned
 compare (<code>cmp eax,0xff; ja store255</code>, 0x57bad), catching both
 negative and &gt; 255 values with one branch.</p>
+<p>The polygons it gets are not what one would expect: 0x2b874 lists the
+four corners of a shadow side in the order v0, v1, shadow0, shadow1, a
+self-crossing shape, which 0x612ac then cuts into a strip of triangles.
+The beams of the demo look the way they do because of it.</p>
 <h2
 id="10-fast-1sqrt-from-the-float-bits-marching-cubes-normals-0x57d63">10.
 Fast 1/sqrt from the float bits (marching cubes normals, 0x57d63)</h2>

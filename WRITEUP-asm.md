@@ -318,6 +318,9 @@ The beam filler (0x612fc, scene `aziz1`) never stores a pixel; for each span it 
 
 A prefix sum along the row afterwards (the `interpolator` effect) recovers the coverage count: cost per span is two read-modify-writes whatever its length, and counting overlapping shadow-volume faces falls out of the 16 bit wrap-around of the deltas. The `interpolator` loop itself clamps with a single unsigned compare (`cmp eax,0xff; ja store255`, 0x57bad), catching both negative and > 255 values with one branch.
 
+The polygons it gets are not what one would expect: 0x2b874 lists the four corners of a shadow side in the order v0, v1, shadow0, shadow1, a self-crossing shape, which 0x612ac then cuts into a strip of triangles. The beams of the demo
+look the way they do because of it.
+
 ## 10. Fast 1/sqrt from the float bits (marching cubes normals, 0x57d63)
 
 ```

@@ -4,10 +4,10 @@ import { FX } from '../core.js';
 import { Hooks } from '../engine.js';
 import { parseLWE, parseLWV, parseEXP } from './3d/formats.js';
 import { evalKeys } from './3d/anim.js';
-import { hpbToMatrix } from './3d/math3d.js';
-import { triTex32, triTex8, triDelta16 } from './3d/raster.js';
+import { hpbToMatrix, hpbToObjectMatrix } from './3d/math3d.js';
+import { triTex32, triDelta16 } from './3d/raster.js';
+import { Corners, clip, cutTriangle, polygon, tri, NEAR } from './3d/polygon.js';
 
-const NEAR = 0.5; // near plane in camera space (0x10d8ac, set at 0x4cce)
 const IDENT = () => { const m = new Float64Array(16); m[0] = m[5] = m[10] = m[15] = 1; return m; };
 
 /** A named object of a scene. `world` = column-major 4x4 (object -> world) valid after Scene3D.evaluate(). */
@@ -49,7 +49,7 @@ export class Scene3D {
     const key = (keys, n) => { evalKeys(keys, t, d.subarray(0, n), keys[keys.length - 1].frame); return d; };
     if (this.kind === 'lwe') {
       for (const o of this.objects.concat(this.nulls)) {
-        key(o.keys, 6); const W = o.world; const R = o._R || (o._R = new Float64Array(9)); hpbToMatrix(d[3], d[4], d[5], R);
+        key(o.keys, 6); const W = o.world; const R = o._R || (o._R = new Float64Array(9)); hpbToObjectMatrix(d[3], d[4], d[5], R);
         W[0] = R[0]; W[1] = R[3]; W[2] = R[6]; W[3] = 0; W[4] = R[1]; W[5] = R[4]; W[6] = R[7]; W[7] = 0; W[8] = R[2]; W[9] = R[5]; W[10] = R[8]; W[11] = 0; W[12] = d[0]; W[13] = d[1]; W[14] = d[2]; W[15] = 1;
         o.pos = [d[0], d[1], d[2]];
       }
@@ -99,21 +99,33 @@ export function getScene(ctx, name) {
 
 // ------------------------------------------------------------------------------------------------ mesh helpers
 function bboxOf(P) { const b = [1e30, 1e30, 1e30, -1e30, -1e30, -1e30]; for (let i = 0; i < P.length; i += 3) for (let k = 0; k < 3; k++) { if (P[i + k] < b[k]) b[k] = P[i + k]; if (P[i + k] > b[3 + k]) b[3 + k] = P[i + k]; } return b; }
-function computeNormals(P, I, flip) {  // smooth: sum of unit face normals per vertex, normalised (as 0x5dbb0 does)
+function computeNormals(P, I) {  // smooth: sum of unit face normals per vertex, normalised (as 0x5dbb0 does)
   const N = new Float32Array(P.length);
   for (let t = 0; t < I.length; t += 3) {
     const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
     const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
-    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; if (flip) { nx = -nx; ny = -ny; nz = -nz; } const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
     for (const v of [a, b, c]) { N[v] += nx; N[v + 1] += ny; N[v + 2] += nz; }
   }
   for (let i = 0; i < N.length; i += 3) { const l = Math.hypot(N[i], N[i + 1], N[i + 2]) || 1; N[i] /= l; N[i + 1] /= l; N[i + 2] /= l; }
   return N;
 }
+/** unit normals of the faces, for the visibility test */
+function faceNormals(P, I) {
+  const F = new Float32Array(I.length);
+  for (let t = 0; t < I.length; t += 3) {
+    const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
+    const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
+    F[t] = nx * l; F[t + 1] = ny * l; F[t + 2] = nz * l;
+  }
+  return F;
+}
 function makeObject(name, kind, lwv, keys, shading, lwotr) {
   const o = new SceneObject(name, kind); o.keys = keys;
   if (lwv) {
-    o.mesh = { positions: lwv.positions, normals: computeNormals(lwv.positions, lwv.indices, true), uv: lwv.uv, indices: lwv.indices, tsurf: lwv.tsurf,
+    const I = lwv.indices; for (let t = 0; t < I.length; t += 3) { const a = I[t]; I[t] = I[t + 2]; I[t + 2] = a; }   // the loader (0x1cacc) turns the corners round
+    o.mesh = { positions: lwv.positions, normals: computeNormals(lwv.positions, lwv.indices), uv: lwv.uv, indices: lwv.indices, tsurf: lwv.tsurf,
       surfaces: lwv.surfaces.map((s) => ({ name: s.name, texture: s.texture, color: s.color, opacity: lwotr, mode: shading })) };
     o.bbox = bboxOf(lwv.positions);
   }
@@ -174,120 +186,108 @@ function getTex(ctx, name, bpp) {
   texCache.set(key, t); return t;
 }
 
-function Renderer() {
-  this.cap = 0;
+/** What blending with weight `opacity` (0..255, `lwotr`) needs: the colours of the texture multiplied by it, and what stays of the picture for
+ *  each channel value.  The palette has 6 bits per channel.  Both tables equal the original's in memory for weights 7 and 57. */
+const blendCache = new Map();
+function blendTables(ctx, name, opacity) {
+  const key = name + '/' + opacity; let t = blendCache.get(key); if (t) return t;
+  const rgb = getTex(ctx, name, 32), tex = new Uint32Array(65536), keep = new Uint8Array(256), part = 1 - opacity * Math.fround(1 / 255);
+  const w = (c) => Math.floor((c & 252) * opacity / 255);
+  for (let i = 0; i < 65536; i++) { const c = rgb[i]; tex[i] = w(c >> 16 & 255) << 16 | w(c >> 8 & 255) << 8 | w(c & 255); }
+  for (let i = 0; i < 256; i++) keep[i] = Math.floor(i * part);
+  blendCache.set(key, t = { tex, keep: opacity >= 255 ? null : keep }); return t;
 }
-Renderer.prototype.ensure = function (nv, nt) {
-  if (this.cap >= nv && this.capT >= nt) return;
-  this.cap = nv; this.capT = nt;
-  this.cx = new Float64Array(nv); this.cy = new Float64Array(nv); this.cz = new Float64Array(nv);
-  this.sx = new Float64Array(nv); this.sy = new Float64Array(nv); this.u = new Float64Array(nv); this.v = new Float64Array(nv);
-  this.key = new Float64Array(nt); this.ord = new Uint32Array(nt); this.cnt = new Uint32Array(1025);
-};
 
-const _R = new Float64Array(9), _cl = new Float64Array(8 * 6), _tmp = new Float64Array(8 * 6);
+const _bits = new Float32Array(1), _int = new Uint32Array(_bits.buffer);
+const FAR_SCALE = 2000;                                      // 0x10d960
+/** The faces of a scene, sorted by the sum of their corners' z, far to near (0x895c8 - 0x895f3, 0x2b3df): the key is the upper 20 bits of a
+ *  float32, equal keys stay in the order of the file. */
+class FaceList {
+  constructor() { this.n = 0; this.grow(1024); this.count = new Uint32Array(1025); }
+  grow(cap) { const old = this; const k = new Uint32Array(cap), o = new Uint16Array(cap), f = new Uint32Array(cap); if (old.key) { k.set(old.key); o.set(old.obj); f.set(old.face); } this.key = k; this.obj = o; this.face = f; this.order = new Uint32Array(cap); this.tmp = new Uint32Array(cap); }
+  add(obj, face, z) {
+    if (this.n === this.key.length) this.grow(this.n * 2);
+    _bits[0] = z * FAR_SCALE; const b = _int[0]; this.key[this.n] = (b >>> 31 ? ~b : b | 0x80000000) >>> 12; this.obj[this.n] = obj; this.face[this.n++] = face;
+  }
+  pass(src, dst, shift) {
+    const c = this.count, key = this.key, n = this.n; c.fill(0);
+    for (let i = 0; i < n; i++) c[1024 - ((key[i] >>> shift) & 1023)]++;
+    for (let i = 0; i < 1024; i++) c[i + 1] += c[i];
+    for (let i = 0; i < n; i++) { const f = src[i]; dst[c[1023 - ((key[f] >>> shift) & 1023)]++] = f; }
+  }
+  sort() { for (let i = 0; i < this.n; i++) this.tmp[i] = i; this.pass(this.tmp, this.order, 0); this.pass(this.order, this.tmp, 10); return this.tmp; }
+}
 
-/** Draw one scene into the target buffer. t = scene frame. */
+const _m = new Float32Array(12);
+/** Camera transform of an object's corners (0x5852a, 0x89078): positions, outside bits, screen positions, environment map coordinates. */
+function transform(scene, o) {
+  const m = o.mesh, P = m.positions, N = m.normals, n = P.length / 3, cam = scene.camera, R = cam.R, W = o.world;
+  const c = o.corners && o.corners.count === n ? o.corners : (o.corners = new Corners(n)); c.view(scene.width, scene.height, cam.zoom); c.next = n;
+  for (let k = 0; k < 3; k++) {                              // object -> camera, one row per camera axis
+    for (let i = 0; i < 3; i++) _m[k * 4 + i] = R[k] * W[i * 4] + R[3 + k] * W[i * 4 + 1] + R[6 + k] * W[i * 4 + 2];
+    _m[k * 4 + 3] = R[k] * (W[12] - cam.pos[0]) + R[3 + k] * (W[13] - cam.pos[1]) + R[6 + k] * (W[14] - cam.pos[2]);
+  }
+  const [a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3] = _m, ENV = 127;                                             // 0xbac84
+  for (let i = 0, p = 0; i < n; i++, p += 3) {
+    const x = P[p], y = P[p + 1], z = P[p + 2], nx = N[p], ny = N[p + 1], nz = N[p + 2];
+    c.x[i] = a0 * x + a1 * y + a2 * z + a3; c.y[i] = b0 * x + b1 * y + b2 * z + b3; c.z[i] = c0 * x + c1 * y + c2 * z + c3; c.finish(i);
+    c.u[i] = (a0 * nx + a1 * ny + a2 * nz) * ENV + 128; c.v[i] = (b0 * nx + b1 * ny + b2 * nz) * ENV + 128;
+  }
+  return c;
+}
+/** Which faces are drawn: those that show their front to the camera and are not all on the wrong side of one plane (0x890ff - 0x8938e). */
+function visibleFaces(scene, o, number, faces) {
+  const m = o.mesh, P = m.positions, F = m.faceNormals || (m.faceNormals = faceNormals(P, m.indices)), I = m.indices, c = o.corners, pos = scene.camera.pos, W = o.world;
+  // For LightWave scenes the camera record holds the position with all signs turned round, and this test uses it as it is (0x58556, record +0x78):
+  // the original drops and keeps faces as seen from the opposite point.
+  const q = scene.kind === 'lwe' ? -1 : 1, dx = q * pos[0] - W[12], dy = q * pos[1] - W[13], dz = q * pos[2] - W[14], f32 = Math.fround;                             // the camera in object space
+  const ex = f32(W[0] * dx + W[1] * dy + W[2] * dz), ey = f32(W[4] * dx + W[5] * dy + W[6] * dz), ez = f32(W[8] * dx + W[9] * dy + W[10] * dz);
+  for (let t = 0; t < I.length; t += 3) {
+    const a = I[t], p = a * 3; if (!((P[p] - ex) * F[t] + (P[p + 1] - ey) * F[t + 1] + (P[p + 2] - ez) * F[t + 2] < 0)) continue;
+    const b = I[t + 1], d = I[t + 2]; if (c.out[a] & c.out[b] & c.out[d]) continue;
+    faces.add(number, t / 3, c.z[d] + c.z[b] + c.z[a]);
+  }
+}
+
+/** Draw one scene into the target buffer.  Only 16 bit (beams) and 32 bit buffers have fillers: into an 8 bit one the original draws nothing (0x2bbdb). */
 export function renderScene(ctx, scene, buf, flagBeams) {
-  const W = buf.w, H = buf.h, bpp = buf.bpp, cam = scene.camera, R = cam.R, zoom = cam.zoom, hw = W * 0.5, hh = H * 0.5;
-  const rn = scene._rn || (scene._rn = new Renderer());
-  const light = scene.lights[0]; const lc = new Float64Array(3);
-  if (light) scene.toCamera(light.pos, lc);
-  const useBeams = flagBeams && bpp === 16;
-  for (const o of scene.objects) {
-    if (!o.visible || !o.mesh) continue; const m = o.mesh, P = m.positions, N = m.normals, nv = P.length / 3, nt = m.indices.length / 3;
-    rn.ensure(nv, nt);
-    const Wm = o.world, cx = rn.cx, cy = rn.cy, cz = rn.cz;
-    for (let i = 0; i < nv; i++) {
-      const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2];
-      const wx = Wm[0] * x + Wm[4] * y + Wm[8] * z + Wm[12] - cam.pos[0], wy = Wm[1] * x + Wm[5] * y + Wm[9] * z + Wm[13] - cam.pos[1], wz = Wm[2] * x + Wm[6] * y + Wm[10] * z + Wm[14] - cam.pos[2];
-      const X = R[0] * wx + R[3] * wy + R[6] * wz, Y = R[1] * wx + R[4] * wy + R[7] * wz, Z = R[2] * wx + R[5] * wy + R[8] * wz;
-      cx[i] = X; cy[i] = Y; cz[i] = Z;
-      if (Z > NEAR) { rn.sx[i] = hw + X * zoom / Z; rn.sy[i] = hh + Y * zoom / Z; }
-      // environment map coordinates from the camera space normal (texels of a 256x256 texture)
-      const nx = Wm[0] * N[i * 3] + Wm[4] * N[i * 3 + 1] + Wm[8] * N[i * 3 + 2], ny = Wm[1] * N[i * 3] + Wm[5] * N[i * 3 + 1] + Wm[9] * N[i * 3 + 2], nz = Wm[2] * N[i * 3] + Wm[6] * N[i * 3 + 1] + Wm[10] * N[i * 3 + 2];
-      rn.u[i] = 128 + 127.5 * (R[0] * nx + R[3] * ny + R[6] * nz); rn.v[i] = 128 + 127.5 * (R[1] * nx + R[4] * ny + R[7] * nz);
-    }
-    if (useBeams) { beams(buf, scene, o, rn, lc, W, H, hw, hh, zoom); continue; }
-    // painter sort (1024 z buckets like the original), far to near
-    const key = rn.key; let zmax = 1, zmin = 1e30;
-    for (let t = 0; t < nt; t++) { const a = m.indices[t * 3], b = m.indices[t * 3 + 1], c = m.indices[t * 3 + 2]; const z = (rn.cz[a] + rn.cz[b] + rn.cz[c]) / 3; key[t] = z; if (z > zmax) zmax = z; if (z < zmin) zmin = z; }
-    const ord = rn.ord, cnt = rn.cnt; cnt.fill(0); const span = (zmax - zmin) || 1, scale = 1023 / span;
-    for (let t = 0; t < nt; t++) cnt[1 + (((zmax - key[t]) * scale) | 0)]++;       // bucket 0 = farthest
-    for (let i = 0; i < 1024; i++) cnt[i + 1] += cnt[i];
-    for (let t = 0; t < nt; t++) ord[cnt[((zmax - key[t]) * scale) | 0]++] = t;
-    let texOf = null, tex = null;
-    for (let k = 0; k < nt; k++) {
-      const t = ord[k], a = m.indices[t * 3], b = m.indices[t * 3 + 1], c = m.indices[t * 3 + 2];
-      const sf = m.surfaces[m.tsurf[t]] || m.surfaces[0]; const alpha = sf.opacity;
-      if (rn.cz[a] <= NEAR || rn.cz[b] <= NEAR || rn.cz[c] <= NEAR) continue; // ponytail: no near-plane clipping of textured triangles
-      if (sf !== texOf) { texOf = sf; tex = getTex(ctx, sf.texture || 'echo.png', bpp); }
-      if (sf.mode === 3 && m.uv) { // shading mode 3: plain texture mapping with the vertex uv of the object (vol.lwe); mode 4 = environment map
-        const uv = m.uv, ua = uv[a * 2] * 255, va_ = uv[a * 2 + 1] * 255 - 1, ub = uv[b * 2] * 255, vb = uv[b * 2 + 1] * 255 - 1, uc = uv[c * 2] * 255, vc = uv[c * 2 + 1] * 255 - 1;
-        if (bpp === 32) triTex32(buf.data, W, H, tex, alpha, rn.sx[a], rn.sy[a], ua, va_, rn.sx[b], rn.sy[b], ub, vb, rn.sx[c], rn.sy[c], uc, vc);
-        else if (bpp === 8) triTex8(buf.data, W, H, tex, rn.sx[a], rn.sy[a], ua, va_, rn.sx[b], rn.sy[b], ub, vb, rn.sx[c], rn.sy[c], uc, vc);
-        continue;
-      }
-      if (bpp === 32) triTex32(buf.data, W, H, tex, alpha, rn.sx[a], rn.sy[a], rn.u[a], rn.v[a], rn.sx[b], rn.sy[b], rn.u[b], rn.v[b], rn.sx[c], rn.sy[c], rn.u[c], rn.v[c]);
-      else if (bpp === 8) triTex8(buf.data, W, H, tex, rn.sx[a], rn.sy[a], rn.u[a], rn.v[a], rn.sx[b], rn.sy[b], rn.u[b], rn.v[b], rn.sx[c], rn.sy[c], rn.u[c], rn.v[c]);
-    }
+  const faces = scene._faces || (scene._faces = new FaceList()); faces.n = 0;
+  if (buf.bpp === 8) return;
+  scene.objects.forEach((o, i) => { if (!o.visible || !o.mesh) return; transform(scene, o); visibleFaces(scene, o, i, faces); });
+  const order = faces.sort();
+  if (buf.bpp === 16) { if (flagBeams) beams(buf, scene, faces, order); return; }
+  const W = buf.w, dst = buf.data; let surface = null, tables = null;
+  for (let k = 0; k < faces.n; k++) {
+    const o = scene.objects[faces.obj[order[k]]], t = faces.face[order[k]], m = o.mesh, c = o.corners, L = polygon();
+    const a = L[0] = m.indices[t * 3], b = L[1] = m.indices[t * 3 + 1], d = L[2] = m.indices[t * 3 + 2], s = m.surfaces[m.tsurf[t]] || m.surfaces[0];
+    if (s !== surface) { surface = s; tables = blendTables(ctx, s.texture || 'echo.png', s.opacity); }
+    if (s.mode === 3 && m.uv) for (const i of [a, b, d]) { c.u[i] = m.uv[i * 2] * 255; c.v[i] = m.uv[i * 2 + 1] * 255; }   // shading mode 3: the object's own texture coordinates (0x2a1c9)
+    c.next = c.count; const n = clip(c, 3);
+    for (let i = 0; i + 2 < n; i++) { cutTriangle(n, i); triTex32(dst, W, tables.tex, tables.keep, c, tri[0], tri[1], tri[2]); }
   }
 }
 
-// Shadow-volume "beams": for every triangle the three side quads of the prism extruded away from the light (v + (v-L)*9999) are
-// scan converted with the delta filler (+7 at the left edge, -7 at the right edge; prefix sum = `interpolator` effect).
-const EXT = 9999, BEAMK = 2; // prism quads are filled with weight 2 (golden SCREEN16 deltas are multiples of 2)
-const _ta = new Float64Array(3), _ea = new Float64Array(3), _eb = new Float64Array(3), _ec = new Float64Array(3);
-function beams(buf, scene, o, rn, L, W, H, hw, hh, zoom) {
-  const m = o.mesh, I = m.indices, nt = I.length / 3, cx = rn.cx, cy = rn.cy, cz = rn.cz, dst = buf.data;
-  const ex = (i, e) => { e[0] = cx[i] + (cx[i] - L[0]) * EXT; e[1] = cy[i] + (cy[i] - L[1]) * EXT; e[2] = cz[i] + (cz[i] - L[2]) * EXT; };
-  for (let t = 0; t < nt; t++) {
-    const a = I[t * 3], b = I[t * 3 + 1], c = I[t * 3 + 2];
-    { // back face culling in camera space (the original only queues polygons that pass its visibility test; sign chosen to best match the golden SCREEN16)
-      const ux = cx[b] - cx[a], uy = cy[b] - cy[a], uz = cz[b] - cz[a], vx = cx[c] - cx[a], vy = cy[c] - cy[a], vz = cz[c] - cz[a];
-      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-      if (nx * cx[a] + ny * cy[a] + nz * cz[a] < 0) continue;
-    }
-    ex(a, _ea); ex(b, _eb); ex(c, _ec);
-    if (cz[a] > NEAR && cz[b] > NEAR && cz[c] > NEAR) triDelta16(dst, W, H, 7, rn.sx[a], rn.sy[a], rn.sx[b], rn.sy[b], rn.sx[c], rn.sy[c]); // the object triangle itself (weight 7 with beams on)
-    else { _ta[0] = cx[c]; _ta[1] = cy[c]; _ta[2] = cz[c]; quad(dst, W, H, hw, hh, zoom, 7, cx[a], cy[a], cz[a], cx[b], cy[b], cz[b], _ta, _ta); } // partly behind the camera: clipped (a quad with two equal corners)
-    quad(dst, W, H, hw, hh, zoom, BEAMK, cx[a], cy[a], cz[a], cx[b], cy[b], cz[b], _eb, _ea);
-    quad(dst, W, H, hw, hh, zoom, BEAMK, cx[a], cy[a], cz[a], cx[c], cy[c], cz[c], _ec, _ea);
-    quad(dst, W, H, hw, hh, zoom, BEAMK, cx[b], cy[b], cz[b], cx[c], cy[c], cz[c], _ec, _eb);
+// ------------------------------------------------------------------------------------------------ beams
+const SHADOW = 9999;                                          // 0xb9001: how far away from the light the corners are moved
+/** Clip, keep 1 pixel (right and bottom 1.4) away from the border, fill with the 16 bit beam filler (0x28847). */
+function beamPolygon(buf, c, n, k) {
+  n = clip(c, n); const L = polygon(), right = Math.fround(buf.w - 1.4), bottom = Math.fround(buf.h - 1.4), { sx, sy } = c;
+  for (let i = 0; i < n; i++) { const p = L[i]; sx[p] = Math.max(1, Math.min(right, sx[p])); sy[p] = Math.max(1, Math.min(bottom, sy[p])); }
+  for (let i = 0; i + 2 < n; i++) { cutTriangle(n, i); const [p, q, r] = tri; triDelta16(buf.data, buf.w, k, sx[p], sy[p], sx[q], sy[q], sx[r], sy[r]); }
+}
+/** `beamson` (0x2b874): every face adds 7, and each of its sides adds 2 over the polygon of the side and its shadow, the two corners moved
+ *  9999 times their distance away from the light.  The corners are listed as v0 v1 shadow0 shadow1, so that polygon crosses itself. */
+function beams(buf, scene, faces, order) {
+  const l = scene.lights[0], light = new Float64Array(3); if (l) scene.toCamera(l.pos, light); const [lx, ly, lz] = Float32Array.from(light);
+  for (let k = 0; k < faces.n; k++) {
+    const o = scene.objects[faces.obj[order[k]]], t = faces.face[order[k]] * 3, I = o.mesh.indices, c = o.corners, v = [I[t], I[t + 1], I[t + 2]];
+    let L = polygon(); L[0] = v[0]; L[1] = v[1]; L[2] = v[2]; c.next = c.count; beamPolygon(buf, c, 3, 7);
+    c.next = c.count; const shadow = v.map((i) => { const j = c.next++; c.x[j] = (c.x[i] - lx) * SHADOW + c.x[i]; c.y[j] = (c.y[i] - ly) * SHADOW + c.y[i]; c.z[j] = (c.z[i] - lz) * SHADOW + c.z[i]; c.finish(j); return j; });
+    const mark = c.next;
+    for (const [p, q] of SIDES) { c.next = mark; L = polygon(); L[0] = v[p]; L[1] = v[q]; L[2] = shadow[p]; L[3] = shadow[q]; beamPolygon(buf, c, 4, 2); }
   }
 }
-const _P = new Float64Array(24), _Q = new Float64Array(24), _S0 = new Float64Array(24), _S1 = new Float64Array(24);
-// Sutherland-Hodgman clip of a polygon (flat [x0,y0,x1,y1,...]) against one half-plane (0: x>=a, 1: x<=a, 2: y>=a, 3: y<=a)
-function clipHalf(src, n, axis, a, dst) {
-  let m = 0;
-  const inside = (x, y) => axis === 0 ? x >= a : axis === 1 ? x <= a : axis === 2 ? y >= a : y <= a;
-  for (let i = 0; i < n; i++) {
-    const j = (i + 1) % n, xi = src[i * 2], yi = src[i * 2 + 1], xj = src[j * 2], yj = src[j * 2 + 1];
-    const ii = inside(xi, yi), ij = inside(xj, yj);
-    if (ii) { dst[m * 2] = xi; dst[m * 2 + 1] = yi; m++; }
-    if (ii !== ij) { const c = axis < 2 ? xi : yi, d = axis < 2 ? xj : yj, t = (a - c) / (d - c); dst[m * 2] = xi + (xj - xi) * t; dst[m * 2 + 1] = yi + (yj - yi) * t; m++; }
-  }
-  return m;
-}
-function quad(dst, W, H, hw, hh, zoom, k2, x0, y0, z0, x1, y1, z1, e1, e0) {
-  // polygon (v0, v1, e1, e0); clip against z >= NEAR in camera space, project, then clip against the screen rectangle
-  // with screen-space interpolation (0x60d90/0x8bb50) and fan triangulate.
-  _P[0] = x0; _P[1] = y0; _P[2] = z0; _P[3] = x1; _P[4] = y1; _P[5] = z1; _P[6] = e1[0]; _P[7] = e1[1]; _P[8] = e1[2]; _P[9] = e0[0]; _P[10] = e0[1]; _P[11] = e0[2];
-  let n = 0;
-  for (let i = 0; i < 4; i++) {
-    const j = (i + 1) & 3, az = _P[i * 3 + 2], bz = _P[j * 3 + 2], ain = az >= NEAR, bin = bz >= NEAR;
-    if (ain) { _Q[n * 3] = _P[i * 3]; _Q[n * 3 + 1] = _P[i * 3 + 1]; _Q[n * 3 + 2] = az; n++; }
-    if (ain !== bin) { const s = (NEAR - az) / (bz - az); _Q[n * 3] = _P[i * 3] + (_P[j * 3] - _P[i * 3]) * s; _Q[n * 3 + 1] = _P[i * 3 + 1] + (_P[j * 3 + 1] - _P[i * 3 + 1]) * s; _Q[n * 3 + 2] = NEAR; n++; }
-  }
-  if (n < 3) return;
-  let m = 0;
-  for (let i = 0; i < n; i++) { const z = _Q[i * 3 + 2], iz = z !== 0 ? 1 / z : 0; _S0[m * 2] = hw + _Q[i * 3] * zoom * iz; _S0[m * 2 + 1] = hh + _Q[i * 3 + 1] * zoom * iz; m++; }
-  if ((m = clipHalf(_S0, m, 0, 1, _S1)) < 3) return;
-  if ((m = clipHalf(_S1, m, 1, W - 1.4, _S0)) < 3) return;
-  if ((m = clipHalf(_S0, m, 2, 1, _S1)) < 3) return;
-  if ((m = clipHalf(_S1, m, 3, H - 1.4, _S0)) < 3) return;
-  for (let i = 1; i + 1 < m; i++) triDelta16(dst, W, H, k2, _S0[0], _S0[1], _S0[i * 2], _S0[i * 2 + 1], _S0[i * 2 + 2], _S0[i * 2 + 3]);
-}
+const SIDES = [[0, 1], [0, 2], [1, 2]];
 
 // ------------------------------------------------------------------------------------------------ effect `scene`
 // params "file speed offset": scene frame = seconds-since-start * speed + offset; the scene restarts when frame-offset >= duration-0.5
@@ -329,6 +329,6 @@ FX.register('displace247', {
   run(st, ev) {
     const F = ev.local, A = st.e[0](F), speed = st.e[1](F), freq = st.e[2](F), ph = speed * F, n = st.dist.length, o = st.out, r = st.rel, d = st.dist, c = st.c;
     for (let i = 0; i < n; i++) { const s = 1 + A * Math.sin(d[i] * freq + ph); o[i * 3] = r[i * 3] * s + c[0]; o[i * 3 + 1] = r[i * 3 + 1] * s + c[1]; o[i * 3 + 2] = r[i * 3 + 2] * s + c[2]; }
-    const m = st.obj.mesh; m.positions = o; m.normals = computeNormals(o, m.indices, true);
+    const m = st.obj.mesh; m.positions = o; m.normals = computeNormals(o, m.indices); m.faceNormals = null;
   },
 });

@@ -7,6 +7,9 @@
   <title>73 million seconds (pULSe, 1998) - effects, engine and
 scenes</title>
   <style>
+    /* Default styles provided by pandoc.
+    ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+    */
     code{white-space: pre-wrap;}
     span.smallcaps{font-variant: small-caps;}
     div.columns{display: flex; gap: min(4vw, 1.5em);}
@@ -474,8 +477,8 @@ bucket, far to near, painter's algorithm, no z-buffer), call one of ~25
 hand-written scanline fillers chosen from depth/shading/transparency.
 The demo uses two: the textured alpha-blended <code>0x6f75c</code> for
 32 bit scenes (environment mapping: the camera-space vertex normal
-selects the texel, <code>u = 128 + 127.5*n.x</code>,
-<code>v = 128 + 127.5*n.y</code> on
+selects the texel, <code>u = 128 + 127*n.x</code>,
+<code>v = 128 + 127*n.y</code> on
 <code>echo.png</code>/<code>echo2.png</code>) and the <em>beam</em>
 filler <code>0x612fc</code>.</p>
 <p>Scenes: <code>aziz1/aziz2</code> (0 - 40 s, speed 32, start frame
@@ -496,33 +499,42 @@ id="light-shafts-of-the-first-scene-shadow-volumes-as-scanline-deltas">Light
 shafts of the first scene: shadow volumes as scanline deltas</h3>
 <p><code>aziz1.lwe</code> is loaded with flag <code>i</code> into the 16
 bit buffer and, after <code>beamson</code>, its polygons are not drawn.
-For each polygon the three side quads of the prism made by pushing each
-vertex away from the light (<code>v + (v - L)*9999</code>) are
-rasterised with a filler that stores no pixels: it adds <code>k</code>
-at the first pixel of each span and subtracts it after the last one.</p>
-<div class="sourceCode" id="cb5"><pre class="sourceCode js"><code class="sourceCode javascript"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="kw">function</span> <span class="fu">spanDelta</span>(y<span class="op">,</span> xl<span class="op">,</span> ul<span class="op">,</span> vl<span class="op">,</span> xr) {</span>
-<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>  <span class="kw">let</span> x0 <span class="op">=</span> <span class="fu">q</span>(xl)<span class="op">,</span> x1 <span class="op">=</span> <span class="fu">q</span>(xr)<span class="op">;</span> <span class="cf">if</span> (x1 <span class="op">&lt;=</span> x0) <span class="cf">return</span><span class="op">;</span></span>
-<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>  <span class="kw">const</span> p <span class="op">=</span> y <span class="op">*</span> _W<span class="op">;</span> _dst[p <span class="op">+</span> x0] <span class="op">+=</span> _k<span class="op">;</span> <span class="cf">if</span> (x1 <span class="op">&lt;</span> _W) _dst[p <span class="op">+</span> x1] <span class="op">-=</span> _k<span class="op">;</span>   <span class="co">// Uint16Array wraps like the original</span></span>
-<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>}</span></code></pre></div>
+Each visible polygon is pushed away from the light
+(<code>shadow = v + (v - L)*9999</code>, 0xb9001) and the polygon itself
+plus the three sides of the prism are rasterised with a filler that
+stores no pixels: it adds <code>k</code> at the first pixel of each span
+and subtracts it after the last one (<code>k</code> = 7 for the polygon,
+2 for a side).</p>
 <p><code>interpolator</code> then does the row prefix sum, which turns
 the deltas into "how many shadow-volume faces cover this pixel" - the
 radial light shafts - via <code>lowpass</code> and
-<code>medusa.pal</code>. In the original, every row of the delta buffer
-sums to exactly 0 and deltas are multiples of 2 (the weight of a prism
-quad; weight 7 for the polygon itself).</p>
-<p><strong>Honest status: this scene is approximate.</strong> The port
-reproduces the structure (dark core, radial wedges) but not the pixels:
-the original rejects quads that have a vertex behind the camera through
-an outcode flag and re-uses stale screen coordinates, which could not be
-reproduced (measured: mean integrated value 32 in the original, 55 in
-the port, mean absolute difference 26). The 8 bit rendering of
-<code>smoke.exp</code> into <code>SCREEN8</code> uses the texture
-luminance as palette index, also noted as an approximation. The 32 bit
-environment-mapped scenes were compared by eye against golden frames.
-The golden-frame harness initially rendered the 3D scenes black: the
-emulation snapshot lacked the x87 control word, so Unicorn ran with
-24-bit precision and the magic-number conversion (asm write-up, section
-9) gave 0; <code>FPCW = 0x37f</code> fixed it.</p>
+<code>medusa.pal</code>.</p>
+<p><strong>The look comes from an accident.</strong> The code at 0x2b874
+lists the corners of a side as v0, v1, shadow0, shadow1. That is not the
+outline of the side but a crossed "bow tie", and the triangles cut from
+it cover different pixels than the real side would. The port first drew
+the correct outline, and the beams came out far too bright (mean error
+53 of 255). With the original's order the 16 bit buffer matches to 0 to
+6 of 64000 values.</p>
+<p><strong>Clipping and visibility.</strong> Polygons are clipped in
+camera space, in the order near, left, right, top, bottom (0x60d90,
+0x8bb50), and every corner is projected again afterwards and clamped to
+the screen (0x589bc). A face is skipped when
+<code>(v0 - e)·n &gt;= 0</code> (0x8910f). For LightWave scenes
+<code>e</code> is the camera position with all three signs reversed, and
+the test uses it like that, so some faces are missing and some back
+faces are drawn; the port does the same. The faces of all objects are
+sorted together by the sum of their three depths (0x895c8), without a
+depth buffer.</p>
+<p><strong>Status.</strong> Camera and corners agree with the original's
+memory to about 1e-5. After a scene call 0 to 36 of 64000 pixels differ
+in the ten calls compared (<code>tools/cmp-scene.mjs</code>), by at most
+9 levels. The 8 bit rendering of <code>smoke.exp</code> into
+<code>SCREEN8</code> draws nothing: the drawing loop only knows 16 and
+32 bit buffers (0x2bbdb). The emulation snapshot lacked the x87 control
+word at first, so Unicorn ran with 24-bit precision and the magic-number
+conversion (asm write-up, section 6) gave 0; <code>FPCW = 0x37f</code>
+fixed it.</p>
 <h2 id="4-feedback-effects">4. Feedback effects</h2>
 <h3
 id="radialblur---in-place-zoom-feedback-exact-5-consecutive-frames-0-of-64000-bytes-differ">radialblur
@@ -539,11 +551,11 @@ rebuilt each frame in 26.6 fixed point:
 pixel aspect). The bilinear interpolation has no multiply: a 32 KB table
 <code>T[f][d] = trunc(d*f/64)</code> (64 fractions x 512 differences)
 gives <code>a + T[f][b-a]</code> three times.</p>
-<div class="sourceCode" id="cb6"><pre class="sourceCode js"><code class="sourceCode javascript"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="fu">pass</span>(cyi<span class="op">,</span> <span class="op">-</span><span class="dv">1</span><span class="op">,</span> cxi <span class="op">-</span> <span class="dv">1</span><span class="op">,</span> <span class="op">-</span><span class="dv">1</span><span class="op">,</span> <span class="dv">0</span>)<span class="op">;</span> <span class="fu">pass</span>(cyi<span class="op">,</span> <span class="op">-</span><span class="dv">1</span><span class="op">,</span> cxi<span class="op">,</span> <span class="dv">1</span><span class="op">,</span> W)<span class="op">;</span></span>
-<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="fu">pass</span>(cyi <span class="op">+</span> <span class="dv">1</span><span class="op">,</span> <span class="dv">1</span><span class="op">,</span> cxi <span class="op">-</span> <span class="dv">1</span><span class="op">,</span> <span class="op">-</span><span class="dv">1</span><span class="op">,</span> <span class="dv">0</span>)<span class="op">;</span> <span class="fu">pass</span>(cyi <span class="op">+</span> <span class="dv">1</span><span class="op">,</span> <span class="dv">1</span><span class="op">,</span> cxi<span class="op">,</span> <span class="dv">1</span><span class="op">,</span> W)<span class="op">;</span></span>
-<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> va <span class="op">=</span> a <span class="op">+</span> (((c <span class="op">-</span> a) <span class="op">*</span> fy) <span class="op">/</span> <span class="dv">64</span> <span class="op">|</span> <span class="dv">0</span>)<span class="op">,</span> vb <span class="op">=</span> b <span class="op">+</span> (((d <span class="op">-</span> b) <span class="op">*</span> fy) <span class="op">/</span> <span class="dv">64</span> <span class="op">|</span> <span class="dv">0</span>)<span class="op">;</span></span>
-<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> v  <span class="op">=</span> va <span class="op">+</span> (((vb <span class="op">-</span> va) <span class="op">*</span> fx) <span class="op">/</span> <span class="dv">64</span> <span class="op">|</span> <span class="dv">0</span>)<span class="op">;</span></span>
-<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>data[o] <span class="op">=</span> <span class="bu">Math</span><span class="op">.</span><span class="fu">min</span>(<span class="dv">255</span><span class="op">,</span> data[o] <span class="op">+</span> att[v])<span class="op">;</span>      <span class="co">// att[k] = round(k * strength)</span></span></code></pre></div>
+<div class="sourceCode" id="cb5"><pre class="sourceCode js"><code class="sourceCode javascript"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="fu">pass</span>(cyi<span class="op">,</span> <span class="op">-</span><span class="dv">1</span><span class="op">,</span> cxi <span class="op">-</span> <span class="dv">1</span><span class="op">,</span> <span class="op">-</span><span class="dv">1</span><span class="op">,</span> <span class="dv">0</span>)<span class="op">;</span> <span class="fu">pass</span>(cyi<span class="op">,</span> <span class="op">-</span><span class="dv">1</span><span class="op">,</span> cxi<span class="op">,</span> <span class="dv">1</span><span class="op">,</span> W)<span class="op">;</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="fu">pass</span>(cyi <span class="op">+</span> <span class="dv">1</span><span class="op">,</span> <span class="dv">1</span><span class="op">,</span> cxi <span class="op">-</span> <span class="dv">1</span><span class="op">,</span> <span class="op">-</span><span class="dv">1</span><span class="op">,</span> <span class="dv">0</span>)<span class="op">;</span> <span class="fu">pass</span>(cyi <span class="op">+</span> <span class="dv">1</span><span class="op">,</span> <span class="dv">1</span><span class="op">,</span> cxi<span class="op">,</span> <span class="dv">1</span><span class="op">,</span> W)<span class="op">;</span></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> va <span class="op">=</span> a <span class="op">+</span> (((c <span class="op">-</span> a) <span class="op">*</span> fy) <span class="op">/</span> <span class="dv">64</span> <span class="op">|</span> <span class="dv">0</span>)<span class="op">,</span> vb <span class="op">=</span> b <span class="op">+</span> (((d <span class="op">-</span> b) <span class="op">*</span> fy) <span class="op">/</span> <span class="dv">64</span> <span class="op">|</span> <span class="dv">0</span>)<span class="op">;</span></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> v  <span class="op">=</span> va <span class="op">+</span> (((vb <span class="op">-</span> va) <span class="op">*</span> fx) <span class="op">/</span> <span class="dv">64</span> <span class="op">|</span> <span class="dv">0</span>)<span class="op">;</span></span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a>data[o] <span class="op">=</span> <span class="bu">Math</span><span class="op">.</span><span class="fu">min</span>(<span class="dv">255</span><span class="op">,</span> data[o] <span class="op">+</span> att[v])<span class="op">;</span>      <span class="co">// att[k] = round(k * strength)</span></span></code></pre></div>
 <p><code>controlfloat</code> writes a global that only radialblur reads:
 while positive it <em>replaces</em> the strength expression and is
 multiplied by 0.8 per call - the beat kick, decaying (the script sets
@@ -565,9 +577,9 @@ as a 16 bit index. The picture is scrolled on a Lissajous path
 Each frame the previous result is sampled through a zoom table
 (<code>0.80</code>), averaged 2x2, attenuated (<code>0.70</code>) and
 the picture is added with saturation:</p>
-<div class="sourceCode" id="cb7"><pre class="sourceCode js"><code class="sourceCode javascript"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> s15 <span class="op">=</span> <span class="bu">Math</span><span class="op">.</span><span class="fu">sin</span>((x <span class="op">-</span> <span class="dv">160</span>) <span class="op">*</span> (y <span class="op">-</span> <span class="dv">100</span>) <span class="op">*</span> <span class="fl">0.0005</span>) <span class="op">*</span> <span class="fl">15.0</span><span class="op">;</span></span>
-<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>warp[y<span class="op">*</span><span class="dv">320</span><span class="op">+</span>x] <span class="op">=</span> <span class="fu">ftol</span>(<span class="fu">ftol</span>(<span class="fu">f32</span>(y<span class="op">*</span><span class="dv">256</span><span class="op">/</span><span class="dv">200</span>) <span class="op">+</span> s15) <span class="op">*</span> <span class="dv">256</span> <span class="op">+</span> <span class="fu">f32</span>(x<span class="op">*</span><span class="dv">256</span><span class="op">/</span><span class="dv">320</span>) <span class="op">+</span> s15) <span class="op">&amp;</span> <span class="bn">0xffff</span><span class="op">;</span></span>
-<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>dst[i] <span class="op">=</span> <span class="bu">Math</span><span class="op">.</span><span class="fu">min</span>(<span class="dv">255</span><span class="op">,</span> att[(src[p] <span class="op">+</span> src[p<span class="op">+</span><span class="dv">1</span>] <span class="op">+</span> src[p<span class="op">+</span><span class="dv">320</span>] <span class="op">+</span> src[p<span class="op">+</span><span class="dv">321</span>]) <span class="op">&gt;&gt;</span> <span class="dv">2</span>] <span class="op">+</span> atom[(warp[i] <span class="op">+</span> ofs) <span class="op">&amp;</span> <span class="bn">0xffff</span>])<span class="op">;</span></span></code></pre></div>
+<div class="sourceCode" id="cb6"><pre class="sourceCode js"><code class="sourceCode javascript"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> s15 <span class="op">=</span> <span class="bu">Math</span><span class="op">.</span><span class="fu">sin</span>((x <span class="op">-</span> <span class="dv">160</span>) <span class="op">*</span> (y <span class="op">-</span> <span class="dv">100</span>) <span class="op">*</span> <span class="fl">0.0005</span>) <span class="op">*</span> <span class="fl">15.0</span><span class="op">;</span></span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>warp[y<span class="op">*</span><span class="dv">320</span><span class="op">+</span>x] <span class="op">=</span> <span class="fu">ftol</span>(<span class="fu">ftol</span>(<span class="fu">f32</span>(y<span class="op">*</span><span class="dv">256</span><span class="op">/</span><span class="dv">200</span>) <span class="op">+</span> s15) <span class="op">*</span> <span class="dv">256</span> <span class="op">+</span> <span class="fu">f32</span>(x<span class="op">*</span><span class="dv">256</span><span class="op">/</span><span class="dv">320</span>) <span class="op">+</span> s15) <span class="op">&amp;</span> <span class="bn">0xffff</span><span class="op">;</span></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>dst[i] <span class="op">=</span> <span class="bu">Math</span><span class="op">.</span><span class="fu">min</span>(<span class="dv">255</span><span class="op">,</span> att[(src[p] <span class="op">+</span> src[p<span class="op">+</span><span class="dv">1</span>] <span class="op">+</span> src[p<span class="op">+</span><span class="dv">320</span>] <span class="op">+</span> src[p<span class="op">+</span><span class="dv">321</span>]) <span class="op">&gt;&gt;</span> <span class="dv">2</span>] <span class="op">+</span> atom[(warp[i] <span class="op">+</span> ofs) <span class="op">&amp;</span> <span class="bn">0xffff</span>])<span class="op">;</span></span></code></pre></div>
 <p>The original's zoom tables have one slot too few, so x=0 and y=0 read
 an uninitialised slot (zero): the first row and column sample from
 (0,0). Kept.</p>
@@ -585,18 +597,18 @@ needed (the original still files triangles in 4096 buckets). The
 expression <code>Frame*0.8</code> is not a value but a clock: only its
 change since the previous frame is used. The picture is then smeared so
 bright line crossings become glow trails:</p>
-<div class="sourceCode" id="cb8"><pre class="sourceCode js"><code class="sourceCode javascript"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="co">// glow smear: out = sat(in + round(0.65*previous out)), first along rows then down columns</span></span>
-<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> v <span class="op">=</span> buf[i] <span class="op">+</span> T[p]<span class="op">;</span> p <span class="op">=</span> <span class="bu">Math</span><span class="op">.</span><span class="fu">min</span>(<span class="dv">255</span><span class="op">,</span> v)<span class="op">;</span> buf[i] <span class="op">=</span> p<span class="op">;</span></span></code></pre></div>
+<div class="sourceCode" id="cb7"><pre class="sourceCode js"><code class="sourceCode javascript"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="co">// glow smear: out = sat(in + round(0.65*previous out)), first along rows then down columns</span></span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> v <span class="op">=</span> buf[i] <span class="op">+</span> T[p]<span class="op">;</span> p <span class="op">=</span> <span class="bu">Math</span><span class="op">.</span><span class="fu">min</span>(<span class="dv">255</span><span class="op">,</span> v)<span class="op">;</span> buf[i] <span class="op">=</span> p<span class="op">;</span></span></code></pre></div>
 <p>The span rasteriser inverts 1/z only every 8 pixels and steps u,v
 linearly in between. <strong>echo6</strong> (134.8 - 165 s) uses the
 same pipeline on a sphere: an octahedron of radius 300 subdivided four
 times by an integer midpoint routine (1026 vertices, 2048 triangles),
 each vertex scaled radially by a sum of three sines of its own integer
 coordinates (the wobble):</p>
-<div class="sourceCode" id="cb9"><pre class="sourceCode js"><code class="sourceCode javascript"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> t1 <span class="op">=</span> <span class="bu">Math</span><span class="op">.</span><span class="fu">sin</span>((x<span class="op">|</span><span class="dv">0</span>)<span class="op">/</span>D <span class="op">+</span> P ) <span class="op">*</span> <span class="fl">0.3</span> <span class="op">+</span> <span class="dv">2</span><span class="op">/</span><span class="dv">3</span><span class="op">;</span></span>
-<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> t2 <span class="op">=</span> <span class="bu">Math</span><span class="op">.</span><span class="fu">sin</span>((y<span class="op">|</span><span class="dv">0</span>)<span class="op">/</span>D <span class="op">+</span> P2) <span class="op">*</span> <span class="fl">0.3</span> <span class="op">+</span> <span class="dv">2</span><span class="op">/</span><span class="dv">3</span> <span class="op">+</span> t1<span class="op">;</span></span>
-<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> s  <span class="op">=</span> <span class="fu">f32</span>(<span class="bu">Math</span><span class="op">.</span><span class="fu">sin</span>((z<span class="op">|</span><span class="dv">0</span>)<span class="op">/</span>D <span class="op">+</span> P3) <span class="op">*</span> <span class="fl">0.3</span> <span class="op">+</span> <span class="dv">2</span><span class="op">/</span><span class="dv">3</span> <span class="op">+</span> t2)<span class="op">;</span></span>
-<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a>w[o] <span class="op">*=</span> s<span class="op">;</span> w[o<span class="op">+</span><span class="dv">1</span>] <span class="op">*=</span> s<span class="op">;</span> w[o<span class="op">+</span><span class="dv">2</span>] <span class="op">*=</span> s<span class="op">;</span></span></code></pre></div>
+<div class="sourceCode" id="cb8"><pre class="sourceCode js"><code class="sourceCode javascript"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> t1 <span class="op">=</span> <span class="bu">Math</span><span class="op">.</span><span class="fu">sin</span>((x<span class="op">|</span><span class="dv">0</span>)<span class="op">/</span>D <span class="op">+</span> P ) <span class="op">*</span> <span class="fl">0.3</span> <span class="op">+</span> <span class="dv">2</span><span class="op">/</span><span class="dv">3</span><span class="op">;</span></span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> t2 <span class="op">=</span> <span class="bu">Math</span><span class="op">.</span><span class="fu">sin</span>((y<span class="op">|</span><span class="dv">0</span>)<span class="op">/</span>D <span class="op">+</span> P2) <span class="op">*</span> <span class="fl">0.3</span> <span class="op">+</span> <span class="dv">2</span><span class="op">/</span><span class="dv">3</span> <span class="op">+</span> t1<span class="op">;</span></span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> s  <span class="op">=</span> <span class="fu">f32</span>(<span class="bu">Math</span><span class="op">.</span><span class="fu">sin</span>((z<span class="op">|</span><span class="dv">0</span>)<span class="op">/</span>D <span class="op">+</span> P3) <span class="op">*</span> <span class="fl">0.3</span> <span class="op">+</span> <span class="dv">2</span><span class="op">/</span><span class="dv">3</span> <span class="op">+</span> t2)<span class="op">;</span></span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a>w[o] <span class="op">*=</span> s<span class="op">;</span> w[o<span class="op">+</span><span class="dv">1</span>] <span class="op">*=</span> s<span class="op">;</span> w[o<span class="op">+</span><span class="dv">2</span>] <span class="op">*=</span> s<span class="op">;</span></span></code></pre></div>
 <p>then back-face culled with a triple product, and followed in the
 script by <code>lowpass 0.85</code> and <code>radialblur</code> instead
 of a smear. Verified: 4 frames of each of echo4 and echo6 pixel-exact;
@@ -632,9 +644,8 @@ table of 32 bit colours: palette entry times
 <code>L = min(255, 32*255/width)</code> - wide bands dark, narrow bands
 bright, hence the pulsing glow. The step through the texture row is the
 16.16 value <code>255/width</code>.</p>
-<div class="sourceCode" id="cb10"><pre
-class="sourceCode js"><code class="sourceCode javascript"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> S <span class="op">=</span> <span class="fu">rint</span>(<span class="dv">255</span> <span class="op">/</span> width <span class="op">*</span> <span class="dv">65536</span>)<span class="op">,</span> L <span class="op">=</span> <span class="bu">Math</span><span class="op">.</span><span class="fu">min</span>(<span class="dv">255</span><span class="op">,</span> <span class="fu">rint</span>(<span class="bu">Math</span><span class="op">.</span><span class="fu">abs</span>(<span class="dv">255</span><span class="op">/</span>width) <span class="op">*</span> <span class="dv">65536</span>) <span class="op">&gt;&gt;</span> <span class="dv">11</span>)<span class="op">;</span></span>
-<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a>pos <span class="op">+=</span> (S <span class="op">&gt;&gt;</span> <span class="dv">16</span>) <span class="op">+</span> carry<span class="op">;</span>  esi <span class="op">+=</span> (S <span class="op">&lt;&lt;</span> <span class="dv">16</span>) <span class="op">&gt;&gt;&gt;</span> <span class="dv">0</span><span class="op">;</span>  carry <span class="op">=</span> esi overflowed</span></code></pre></div>
+<div class="sourceCode" id="cb9"><pre class="sourceCode js"><code class="sourceCode javascript"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> S <span class="op">=</span> <span class="fu">rint</span>(<span class="dv">255</span> <span class="op">/</span> width <span class="op">*</span> <span class="dv">65536</span>)<span class="op">,</span> L <span class="op">=</span> <span class="bu">Math</span><span class="op">.</span><span class="fu">min</span>(<span class="dv">255</span><span class="op">,</span> <span class="fu">rint</span>(<span class="bu">Math</span><span class="op">.</span><span class="fu">abs</span>(<span class="dv">255</span><span class="op">/</span>width) <span class="op">*</span> <span class="dv">65536</span>) <span class="op">&gt;&gt;</span> <span class="dv">11</span>)<span class="op">;</span></span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a>pos <span class="op">+=</span> (S <span class="op">&gt;&gt;</span> <span class="dv">16</span>) <span class="op">+</span> carry<span class="op">;</span>  esi <span class="op">+=</span> (S <span class="op">&lt;&lt;</span> <span class="dv">16</span>) <span class="op">&gt;&gt;&gt;</span> <span class="dv">0</span><span class="op">;</span>  carry <span class="op">=</span> esi overflowed</span></code></pre></div>
 <h3
 id="playrgbani---24-bit-animation-with-cross-fade-exact-5-frames">playrgbani
 - 24 bit animation with cross-fade (exact: 5 frames)</h3>
@@ -660,10 +671,10 @@ with a random velocity, grows 0 -&gt; 200 -&gt; 300 units while fading
 screen-aligned square, texture-mapped with the 128x128
 <code>flare2</code> picture and added to the 8 bit buffer through a
 256-row intensity table <code>(texel*intensity)&gt;&gt;8</code>.</p>
-<div class="sourceCode" id="cb11"><pre
-class="sourceCode js"><code class="sourceCode javascript"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> (age <span class="op">&gt;</span> l1) { t <span class="op">=</span> (age<span class="op">-</span>l1)<span class="op">/</span>l2<span class="op">;</span> size <span class="op">=</span> (p38<span class="op">-</span>p34)<span class="op">*</span>t<span class="op">+</span>p34<span class="op">;</span> inten <span class="op">=</span> (p44<span class="op">-</span>p40)<span class="op">*</span>t<span class="op">+</span>p40<span class="op">;</span> }</span>
-<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a><span class="cf">else</span>          { t <span class="op">=</span> age<span class="op">/</span>l1<span class="op">;</span>      size <span class="op">=</span> (p34<span class="op">-</span>p30)<span class="op">*</span>t<span class="op">+</span>p30<span class="op">;</span> inten <span class="op">=</span> (p40<span class="op">-</span>p3c)<span class="op">*</span>t<span class="op">+</span>p3c<span class="op">;</span> }</span>
-<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a>idx <span class="op">=</span> <span class="bu">Math</span><span class="op">.</span><span class="fu">min</span>(<span class="dv">255</span><span class="op">,</span> <span class="bu">Math</span><span class="op">.</span><span class="fu">trunc</span>(inten<span class="op">*</span><span class="dv">255</span>))<span class="op">;</span></span></code></pre></div>
+<div class="sourceCode" id="cb10"><pre
+class="sourceCode js"><code class="sourceCode javascript"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> (age <span class="op">&gt;</span> l1) { t <span class="op">=</span> (age<span class="op">-</span>l1)<span class="op">/</span>l2<span class="op">;</span> size <span class="op">=</span> (p38<span class="op">-</span>p34)<span class="op">*</span>t<span class="op">+</span>p34<span class="op">;</span> inten <span class="op">=</span> (p44<span class="op">-</span>p40)<span class="op">*</span>t<span class="op">+</span>p40<span class="op">;</span> }</span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a><span class="cf">else</span>          { t <span class="op">=</span> age<span class="op">/</span>l1<span class="op">;</span>      size <span class="op">=</span> (p34<span class="op">-</span>p30)<span class="op">*</span>t<span class="op">+</span>p30<span class="op">;</span> inten <span class="op">=</span> (p40<span class="op">-</span>p3c)<span class="op">*</span>t<span class="op">+</span>p3c<span class="op">;</span> }</span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a>idx <span class="op">=</span> <span class="bu">Math</span><span class="op">.</span><span class="fu">min</span>(<span class="dv">255</span><span class="op">,</span> <span class="bu">Math</span><span class="op">.</span><span class="fu">trunc</span>(inten<span class="op">*</span><span class="dv">255</span>))<span class="op">;</span></span></code></pre></div>
 <p><code>setupflares</code> only stores its expression (<code>2</code>)
 in the scene record, where the 3D renderer uses it as the size factor of
 its own light halos; the particles ignore it.</p>
@@ -713,11 +724,11 @@ the classic 256-case table. Limits in the original: 4000 polygons and
 12288 vertices per object, with no overflow check. A second pass with
 <code>fadevolume -1</code> produces the negative lobes into
 <code>box01</code>.</p>
-<div class="sourceCode" id="cb12"><pre
-class="sourceCode js"><code class="sourceCode javascript"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> m <span class="op">=</span> ((T <span class="op">&lt;</span> vi[s<span class="op">-</span><span class="dv">1</span>]) <span class="op">&lt;&lt;</span> <span class="dv">3</span>) <span class="op">|</span> ((T <span class="op">&lt;</span> a) <span class="op">&lt;&lt;</span> <span class="dv">2</span>) <span class="op">|</span> ((T <span class="op">&lt;</span> vi[s<span class="op">-</span><span class="dv">16</span>]) <span class="op">&lt;&lt;</span> <span class="dv">1</span>) <span class="op">|</span> (T <span class="op">&lt;</span> vi[s<span class="op">-</span><span class="dv">17</span>] <span class="op">?</span> <span class="dv">1</span> <span class="op">:</span> <span class="dv">0</span>)<span class="op">;</span></span>
-<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a>mask[s <span class="op">+</span> <span class="dv">256</span>] <span class="op">=</span> m<span class="op">;</span>                      <span class="co">// read back 256 samples later, when the next z plane arrives</span></span>
-<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> cs <span class="op">=</span> (m <span class="op">&lt;&lt;</span> <span class="dv">4</span>) <span class="op">|</span> mask[s]<span class="op">;</span></span>
-<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> (<span class="kw">const</span> e <span class="kw">of</span> TRI[cs]) out[n<span class="op">++</span>] <span class="op">=</span> e <span class="op">+</span> (s <span class="op">-</span> <span class="dv">273</span>)<span class="op">;</span></span></code></pre></div>
+<div class="sourceCode" id="cb11"><pre
+class="sourceCode js"><code class="sourceCode javascript"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> m <span class="op">=</span> ((T <span class="op">&lt;</span> vi[s<span class="op">-</span><span class="dv">1</span>]) <span class="op">&lt;&lt;</span> <span class="dv">3</span>) <span class="op">|</span> ((T <span class="op">&lt;</span> a) <span class="op">&lt;&lt;</span> <span class="dv">2</span>) <span class="op">|</span> ((T <span class="op">&lt;</span> vi[s<span class="op">-</span><span class="dv">16</span>]) <span class="op">&lt;&lt;</span> <span class="dv">1</span>) <span class="op">|</span> (T <span class="op">&lt;</span> vi[s<span class="op">-</span><span class="dv">17</span>] <span class="op">?</span> <span class="dv">1</span> <span class="op">:</span> <span class="dv">0</span>)<span class="op">;</span></span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a>mask[s <span class="op">+</span> <span class="dv">256</span>] <span class="op">=</span> m<span class="op">;</span>                      <span class="co">// read back 256 samples later, when the next z plane arrives</span></span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> cs <span class="op">=</span> (m <span class="op">&lt;&lt;</span> <span class="dv">4</span>) <span class="op">|</span> mask[s]<span class="op">;</span></span>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> (<span class="kw">const</span> e <span class="kw">of</span> TRI[cs]) out[n<span class="op">++</span>] <span class="op">=</span> e <span class="op">+</span> (s <span class="op">-</span> <span class="dv">273</span>)<span class="op">;</span></span></code></pre></div>
 <h3
 id="volumesprites-245---262-s-blitter-bit-identical-on-8-sprites">volumesprites
 (245 - 262 s, blitter bit-identical on 8 sprites)</h3>
@@ -767,20 +778,21 @@ cubes</td>
 </tr>
 <tr>
 <td>3D transforms / animation</td>
-<td>numerically close (median 0.0002 px), not bit exact</td>
+<td>camera and corners within 1e-5 of the original's memory, not bit
+exact</td>
 </tr>
 <tr>
 <td>aziz1 shadow-volume beams</td>
-<td>structural match only (mean abs diff 26 on the integrated
-buffer)</td>
+<td>0 to 6 of 64000 values differ in the 4 pictures compared</td>
 </tr>
 <tr>
 <td>8 bit <code>smoke.exp</code> scene</td>
-<td>approximation (texture luminance as index)</td>
+<td>draws nothing, as the original</td>
 </tr>
 <tr>
-<td>32 bit env-mapped scenes</td>
-<td>compared by eye with golden frames</td>
+<td>32 bit scenes <code>aziz2</code>, <code>vol</code></td>
+<td>0 to 36 of 64000 pixels differ in the 6 pictures compared;
+<code>obj1</code> and <code>box3</code> further off (README)</td>
 </tr>
 </tbody>
 </table>
