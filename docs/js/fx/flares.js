@@ -8,15 +8,8 @@
 //    modifying 16.16 fixed-point texture mapper: dst = min(255, dst + table[intensity][texel]).
 //  * the light positions and the camera come from smoke.exp (UEXP file, TCB spline tracks) - they are evaluated here
 //    (parseUexp/Track) because the original reads them from the scene record that the `scene` effect has just updated.
+import { rand } from '../rand.js';
 import { FX, compileExpr } from '../core.js';
-
-// ------------------------------------------------------------------ random generator (Watcom rand(), 0x5153c)
-// seed' = seed*0x41C64E6D + 0x3039 ; result = (seed' >> 16) & 0x7fff.  There is no srand() in the demo; the value below
-// is the generator state when the first flareparticles event initialises (measured in the emulator, the earlier
-// effects of the demo consume a deterministic number of values).
-const SEED0 = 2077067425;
-let seed = SEED0;
-function rand15() { seed = (Math.imul(seed, 0x41c64e6d) + 0x3039) >>> 0; return (seed >>> 16) & 0x7fff; }
 
 const f32 = Math.fround;
 
@@ -110,15 +103,15 @@ function sceneTime(ctx, s) {
 
 // ------------------------------------------------------------------ textures / shading table (matmgr + 0x40..0xf0)
 const texCache = new WeakMap();
-function flareTexture(ctx, lightName) {
+export function flareTexture(ctx, lightName) {
   // texture "f2" = flare2.unr, "f1" = flare1.unr; the light name up to the first '.' selects it, default = last registered (f1)
-  const key = lightName.split('.')[0].toLowerCase() === 'f2' ? 'flare2.unr' : 'flare1.unr';
+  const key = lightName.split('.')[0].toLowerCase() === 'f2' ? 'flare2.idx' : 'flare1.idx';
   let t = texCache.get(ctx.assets);
   if (!t) texCache.set(ctx.assets, t = {});
   if (!t[key]) {
-    const im = ctx.assets.image(key), tex = new Uint8Array(65536); // 8 bit image kept with a stride of 256
-    for (let y = 0; y < im.h; y++) for (let x = 0; x < im.w; x++) tex[y * 256 + x] = im.rgb[y * im.w + x] & 0xff; // palette = grey ramp
-    t[key] = { data: tex, w: im.w, h: im.h };
+    const idx = ctx.assets.bin(key), size = Math.sqrt(idx.length), tex = new Uint8Array(65536); // the bytes of the file are palette indices, kept with a stride of 256
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) tex[y * 256 + x] = idx[y * size + x];
+    t[key] = { data: tex, w: size, h: size };
   }
   return t[key];
 }
@@ -173,7 +166,6 @@ const COL = new Uint8Array(1024);
 // the size factor of the light flares of the scene itself (0x10d928).  We expose it as ctx.flareScale[sceneName].
 FX.register('setupflares', {
   init(params, ev, ctx) {
-    seed = SEED0; // (deterministic restart of the demo's rand() stream; see SEED0)
     const m = /^\s*(\S+)\s+(.+?)\s*$/.exec(params);
     if (!m) throw new Error('SetupFlares: Params error');
     return { scene: m[1], expr: compileExpr(m[2]), value: 0 };
@@ -206,7 +198,7 @@ FX.register('flareparticles', {
     s.part = new Float32Array(s.n * 9); // x y z vx vy vz age life1 life2  (36 bytes per particle in the original)
     return s;
   },
-  skip(s, ev, ctx) { if (ev.end > ctx.drawFrom) this.move(s, ev, sceneTime(ctx, s.sc)); },   // the particles' motion depends on every picture since the event began
+  skip(s, ev, ctx) { this.move(s, ev, sceneTime(ctx, s.sc)); },   // the motion depends on every picture since the event began, and later effects on the random numbers drawn here
   /** the motion, without drawing; returns the time step */
   move(s, ev, f) {
     const part = s.part, n = s.n, lp = evalTrack(s.light.track, f, s.pos), lx = f32(lp[0]), ly = f32(lp[1]), lz = f32(lp[2]);
@@ -214,11 +206,11 @@ FX.register('flareparticles', {
       s.started = true; s.t0 = ev.local; s.acc = 0;
       for (let i = 0, b = 0; i < n; i++, b += 9) {
         part[b] = lx; part[b + 1] = ly; part[b + 2] = lz;
-        part[b + 3] = (rand15() / 32767 * 2 - 1) * s.p28;
-        part[b + 4] = (rand15() / 32767 * 2 - 1) * s.p28;
-        part[b + 5] = (rand15() / 32767 * 2 - 1) * s.p28;
+        part[b + 3] = (rand() / 32767 * 2 - 1) * s.p28;
+        part[b + 4] = (rand() / 32767 * 2 - 1) * s.p28;
+        part[b + 5] = (rand() / 32767 * 2 - 1) * s.p28;
         part[b + 7] = s.p20; part[b + 8] = s.p24;
-        part[b + 6] = rand15() / 32767 * (s.p20 + s.p24);
+        part[b + 6] = rand() / 32767 * (s.p20 + s.p24);
       }
     }
     const dt = f32(ev.local - s.t0 - s.acc);
@@ -227,11 +219,11 @@ FX.register('flareparticles', {
         part[b + 6] += dt;
         if (part[b + 7] + part[b + 8] < part[b + 6]) {       // dead -> respawn at the light
           part[b] = lx; part[b + 1] = ly; part[b + 2] = lz;
-          part[b + 3] = (rand15() / 32767 * 2 - 1) * s.p28;
-          part[b + 4] = (rand15() / 32767 * 2 - 1) * s.p28;
-          part[b + 5] = (rand15() / 32767 * 2 - 1) * s.p28;
-          part[b + 7] = (rand15() / 32767 * s.p2c + 1) * s.p20;
-          part[b + 8] = (rand15() / 32767 * s.p2c + 1) * s.p24;
+          part[b + 3] = (rand() / 32767 * 2 - 1) * s.p28;
+          part[b + 4] = (rand() / 32767 * 2 - 1) * s.p28;
+          part[b + 5] = (rand() / 32767 * 2 - 1) * s.p28;
+          part[b + 7] = (rand() / 32767 * s.p2c + 1) * s.p20;
+          part[b + 8] = (rand() / 32767 * s.p2c + 1) * s.p24;
           part[b + 6] = 0;
         } else {
           part[b] += part[b + 3] * dt; part[b + 1] += part[b + 4] * dt; part[b + 2] += part[b + 5] * dt;

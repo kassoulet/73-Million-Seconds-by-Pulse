@@ -14,18 +14,18 @@ export class Corners {
     this.u = new Float32Array(cap); this.v = new Float32Array(cap);        // texture coordinates (vertex +0x2c, +0x30)
     this.sx = new Float32Array(cap); this.sy = new Float32Array(cap);      // on the screen (vertex +0x20, +0x24)
     this.out = new Uint8Array(cap); this.next = n;            // next free slot
-    this.halfW = 160; this.halfH = 100; this.zoom = f32(359.37);
+    this.halfW = 160; this.halfH = 100; this.zoom = this.zoomY = f32(359.37);
   }
-  view(w, h, zoom) { this.halfW = w * 0.5; this.halfH = h * 0.5; this.zoom = f32(zoom); }
+  view(w, h, zoom, zoomY) { this.zoomY = f32(zoomY); this.halfW = w * 0.5; this.halfH = h * 0.5; this.zoom = f32(zoom); }
   /** outside bits and screen position of corner i (0x89206, 0x588d8) */
   finish(i) {
-    const zoom = this.zoom, z = this.z[i], px = f32(this.x[i] * zoom), py = f32(this.y[i] * zoom), w = f32(z * this.halfW), h = f32(z * this.halfH);
+    const zoom = this.zoom, zoomY = this.zoomY, z = this.z[i], px = f32(this.x[i] * zoom), py = f32(this.y[i] * zoomY), w = f32(z * this.halfW), h = f32(z * this.halfH);
     this.out[i] = (px >= w ? RIGHT : 0) | (-px >= w ? LEFT : 0) | (py >= h ? BOTTOM : 0) | (-py >= h ? TOP : 0) | (z < NEAR ? BEHIND : 0);
-    if (z >= NEAR) { const iz = 1 / z; this.sx[i] = this.x[i] * zoom * iz + this.halfW; this.sy[i] = this.y[i] * zoom * iz + this.halfH; }
+    if (z >= NEAR) { const iz = 1 / z; this.sx[i] = this.x[i] * zoom * iz + this.halfW; this.sy[i] = this.y[i] * zoomY * iz + this.halfH; }
   }
   /** the corners of a clipped polygon are projected again, with 1/z as a float32, and kept on the screen (0x589bc); the shared corners stay so */
   again(i) {
-    const iz = f32(1 / this.z[i]), sx = f32(this.x[i] * this.zoom * iz + this.halfW), sy = f32(this.y[i] * this.zoom * iz + this.halfH);
+    const iz = f32(1 / this.z[i]), sx = f32(this.x[i] * this.zoom * iz + this.halfW), sy = f32(this.y[i] * this.zoomY * iz + this.halfH);
     const r = 2 * this.halfW - 0.5, b = 2 * this.halfH - 0.5;
     this.sx[i] = sx < 0 ? 0 : sx > r ? r : sx; this.sy[i] = sy < 0 ? 0 : sy > b ? b : sy;
   }
@@ -46,8 +46,8 @@ const cut = {                                                 // where the edge 
   [BEHIND]: (c, a, b) => (c.z[a] - NEAR) / (c.z[a] - c.z[b]),
   [LEFT]: (c, a, b) => -(c.x[a] * c.zoom + c.z[a] * c.halfW) / ((c.x[b] - c.x[a]) * c.zoom + (c.z[b] - c.z[a]) * c.halfW),
   [RIGHT]: (c, a, b) => -(c.x[a] * c.zoom - c.z[a] * c.halfW) / ((c.x[b] - c.x[a]) * c.zoom - (c.z[b] - c.z[a]) * c.halfW),
-  [TOP]: (c, a, b) => -(c.y[a] * c.zoom + c.z[a] * c.halfH) / ((c.y[b] - c.y[a]) * c.zoom + (c.z[b] - c.z[a]) * c.halfH),
-  [BOTTOM]: (c, a, b) => -(c.y[a] * c.zoom - c.z[a] * c.halfH) / ((c.y[b] - c.y[a]) * c.zoom - (c.z[b] - c.z[a]) * c.halfH),
+  [TOP]: (c, a, b) => -(c.y[a] * c.zoomY + c.z[a] * c.halfH) / ((c.y[b] - c.y[a]) * c.zoomY + (c.z[b] - c.z[a]) * c.halfH),
+  [BOTTOM]: (c, a, b) => -(c.y[a] * c.zoomY - c.z[a] * c.halfH) / ((c.y[b] - c.y[a]) * c.zoomY - (c.z[b] - c.z[a]) * c.halfH),
 };
 const PLANES = [BEHIND, LEFT, RIGHT, TOP, BOTTOM];            // the order of 0x60d90
 

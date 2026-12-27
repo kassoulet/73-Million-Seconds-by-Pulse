@@ -25,17 +25,17 @@ export function blitBuf(src, dst) {
   if (src.bpp === dst.bpp) { dst.data.set(src.data); return; }
   convert(src, dst);
 }
-// ponytail: the original goes through the video library's generic converter (vtable call, uses the destination
-// surface palette), which can not be run in the emulator (no real surfaces). Cross-depth rules below are an
-// ASSUMPTION: 8 bit = grey ramp, 32->8 = luma.  Same-depth blits are exact memcpy.
+// The original goes through its video library's converters.  32 -> 8 bit: a quarter of red, half of green, a quarter of blue, each cut off
+// (exact on every pixel of the pictures compared with tools/cmp-events.mjs; the converter itself was not disassembled).  8 -> 32 bit: grey.
+const grey = (c) => ((c >> 18) & 63) + ((c >> 9) & 127) + ((c >> 2) & 63);
 function convert(src, dst) {
   const n = src.w * src.h, s = src.data, d = dst.data, sb = src.bpp, db = dst.bpp;
-  if (sb === 32 && db === 8) { for (let i = 0; i < n; i++) { const c = s[i]; d[i] = (((c >> 16) & 255) * 77 + ((c >> 8) & 255) * 151 + (c & 255) * 28) >> 8; } return; }
+  if (sb === 32 && db === 8) { for (let i = 0; i < n; i++) d[i] = grey(s[i]); return; }
   if (sb === 8 && db === 32) { for (let i = 0; i < n; i++) d[i] = Math.imul(s[i], 0x10101); return; }
   const rgb = (i) => sb === 32 ? s[i] : sb === 8 ? s[i] * 0x10101 : (((s[i] & 0xf800) << 8) | ((s[i] & 0x7e0) << 5) | ((s[i] & 31) << 3));
   for (let i = 0; i < n; i++) {
     const c = rgb(i);
-    if (db === 8) d[i] = sb === 8 ? c & 255 : ((((c >> 16) & 255) * 77 + ((c >> 8) & 255) * 151 + (c & 255) * 28) >> 8);
+    if (db === 8) d[i] = sb === 8 ? c & 255 : grey(c);
     else if (db === 32) d[i] = c;
     else d[i] = ((c >> 8) & 0xf800) | ((c >> 5) & 0x7e0) | ((c >> 3) & 31);
   }

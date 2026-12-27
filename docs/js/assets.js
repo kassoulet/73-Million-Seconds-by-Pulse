@@ -23,7 +23,7 @@ export async function loadAssets(base, onProgress) {
     if (n === 'tour2.xm') { tick(); return null; } // streamed by the audio player
     return get(n).then((r) => r.arrayBuffer()).then((b) => { bins[n] = new Uint8Array(b); tick(); });
   }));
-  const norm = (n) => n.toLowerCase().replace(/\.tga$/, '.png').replace(/\.unr$/, '.png');
+  const norm = (n) => n.toLowerCase().replace(/\.(tga|unr|jpg)$/, '.png');
   return {
     text: (n) => { n = n.toLowerCase(); return texts[n] ?? new TextDecoder('latin1').decode(bins[n]); },
     bin: (n) => bins[n.toLowerCase()],

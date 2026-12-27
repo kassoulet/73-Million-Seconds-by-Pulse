@@ -7,6 +7,7 @@
 //   echo4/echo6 0x1b71a.. / 0x1bcfa.. + the 3D pipeline 0x8a69a (clip) / 0x8985d (raster) additive textured meshes (8 bit)
 // Everything works on 8-bit palette-index buffers where possible; the colours come later from the `palette` effect.
 // Each effect was verified byte-for-byte against the original code (see the end-of-task report / docs/notes).
+import { rand, randState, setRandState } from '../rand.js';
 import { FX, compileExpr } from '../core.js';
 
 const f32 = Math.fround;
@@ -265,24 +266,19 @@ function cell(D, dst, W, T, Bt, j, tex, tbl) {
 // som.png (row (37*j + y + 40*e) & 255) stretched over its width; the brightness depends on the band width
 // (wide bands are dark): colour = palette[texel] * cos^3((1 - L/256) * pi/2) / 64 * 256, L = min(255, 32 * 255 / width).
 // Left of the last band the line is cleared to black.   Original: 0x1969f (frame) + 0x59190 (band filler, self-modifying).
-// K1/K2/K4 are random numbers drawn once at init with the C runtime rand() (LCG 0x41c64e6d, seed 1: parasite is the
-// first user of rand() in the demo; the sequence was checked against the values found in the original's memory).
+// K1/K2/K4 are random numbers drawn at every init (0x193e1) into tables that all parasite events share (0x117f1c, 0x117f9c, 0x117edc):
+// when `pa2` starts, the bands of `pa1` change too.
 const PAR_K3 = f32(0.01);
-let parTabs = null;                       // K1,K2,K4 : 16 floats each, drawn from the engine's rand() (LCG seed 1, nothing used it before)
-function parasiteRand() {
-  let seed = 1; const rnd = () => { seed = (Math.imul(seed, 0x41c64e6d) + 0x3039) >>> 0; return (seed >>> 16) & 0x7fff; };
-  const K1 = new Float32Array(16), K2 = new Float32Array(16), K4 = new Float32Array(16);
-  for (let j = 0; j < 16; j++) {
-    K1[j] = (rnd() / 32767) * 0.014 + 0.01; K2[j] = (rnd() / 32767) * 1.8 + 1.1; K4[j] = (rnd() / 32767) * 1.8 + 1.3;
-    // original also stores K3 = 0.01f and consumes the three rand() calls in this order (0x193e1, 0x19410, 0x1944f)
-  }
-  return { K1, K2, K4 };
+const bandTables = { K1: new Float32Array(16), K2: new Float32Array(16), K4: new Float32Array(16) };
+function drawBandTables() {
+  const { K1, K2, K4 } = bandTables;
+  for (let j = 0; j < 16; j++) { K1[j] = (rand() / 32767) * 0.014 + 0.01; K2[j] = (rand() / 32767) * 1.8 + 1.1; K4[j] = (rand() / 32767) * 1.8 + 1.3; }
 }
 FX.register('parasite', {
   init(params, ev, ctx) {
     const out = ev.outputs[0];
     if (out && (out.w !== 320 || out.h !== 200 || out.bpp !== 32)) console.error('ParaSite: Output buffer must be 320x200x32');
-    parTabs = parTabs || parasiteRand();
+    drawBandTables();
     const img = ctx.assets.image(params.trim().split(/\s+/)[0]);
     // g(L) = cos^3((1 - L/256) * 1.570795) / 64, colour channel = min(255, rint(256 * g * p)) with p = the 6 bit (VGA) palette value = png palette >> 2
     const g = new Float32Array(256);
@@ -294,7 +290,7 @@ FX.register('parasite', {
   },
   run(st, ev, ctx) {
     const out = ev.outputs[0]; if (!out) return;
-    const e = f32(ev.local * 0.01), { K1, K2, K4 } = parTabs, X = st.X, D = out.data, rgb = st.rgb;
+    const e = f32(ev.local * 0.01), { K1, K2, K4 } = bandTables, X = st.X, D = out.data, rgb = st.rgb;
     const base = ftol(e * 40.0);
     const chan = (L) => {                       // 256-entry channel -> byte table for brightness level L (lazy)
       const o = L << 8;
@@ -556,14 +552,14 @@ function mXform(m, vin, vout, n) {
 // ================================================================================================
 // echo4 / echo6 common parts
 // ================================================================================================
-const lcgNext = (st) => { st.s = (Math.imul(st.s, 0x41c64e6d) + 0x3039) >>> 0; return (st.s >>> 16) & 0x7fff; };   // Watcom rand()
-/** 0x8b51c/0x8b380: 2500 soft round blobs (radius R, height A) added at random places of a 256x256 8 bit texture. */
+/** 0x8b51c/0x8b380: 2500 soft round blobs (radius R, height A) added at random places of a 256x256 8 bit texture.  Kept with the state of
+ *  the random numbers before and after, so that a jump does not build it again. */
 const blobs = new Map();
-function blobTexture(seed, R, A) {
-  if (blobs.has(seed)) return blobs.get(seed);
-  const tex = new Uint8Array(65536), g = { s: seed >>> 0 };
+function blobTexture(R, A) {
+  const before = randState(), known = blobs.get(before); if (known) { setRandState(known.after); return known.tex; }
+  const tex = new Uint8Array(65536);
   for (let n = 0; n < 2500; n++) {
-    const be = lcgNext(g) % 255, ae = lcgNext(g) % 255;         // centre y, centre x
+    const be = rand() % 255, ae = rand() % 255;         // centre y, centre x
     const x0 = ftol(ae - R - 1), x1 = ftol(ae + R + 1), y0 = ftol(be - R - 1), y1 = ftol(be + R + 1);
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
       const d = f32(Math.sqrt((x - ae) * (x - ae) + (y - be) * (y - be)));
@@ -572,7 +568,7 @@ function blobTexture(seed, R, A) {
       tex[i] = v > 255 ? 255 : v;
     }
   }
-  blobs.set(seed, tex); return tex;
+  blobs.set(before, { tex, after: randState() }); return tex;
 }
 /** 0x35e2c + 0x35e82: recursive glow smear, first along the rows then down the columns: out = sat(in + T[previous out]),
  *  T[k] = round(k * gain) (the table is built by accumulating `gain`, like the FPU loop). */
@@ -593,7 +589,6 @@ function smear(buf, gain) {
 // The expression is not used as a value: only its change since the previous frame (dt) matters.
 /** change of the event's expression since the last picture (float32) */
 const exprStep = (st, ev) => { const dt = f32(f32(st.expr(ev.local)) - st.prev); st.prev = f32(st.prev + dt); return dt; };
-const ECHO4_SEED = 1959454520;       // rand() state when the original built the texture (measured in the original run)
 function echo4Geometry() {
   const vin = new Float32Array(72 * 13), faces = [];
   const K = 0.00085;
@@ -612,7 +607,7 @@ function echo4Geometry() {
 FX.register('echo4', {
   init(params) {
     const geo = echo4Geometry();
-    return { expr: compileExpr(params.trim().split(/\s+/)[0]), prev: 0, A: 0, tex: blobTexture(ECHO4_SEED, 5, 6), geo,
+    return { expr: compileExpr(params.trim().split(/\s+/)[0]), prev: 0, A: 0, tex: blobTexture(5, 6), geo,
       vout: new Float32Array(72 * 13), M: new Float32Array(12), verts: [new Vtx(), new Vtx(), new Vtx()] };
   },
   run(st, ev, ctx) {
@@ -666,14 +661,13 @@ export function sphereMesh(level) {
   return { verts, faces };
 }
 
-const ECHO6_SEED = 4046262688;       // rand() state when the original built the texture (measured in the original run)
 const SCROLL = { a2c: 0 };           // texture scroll global 0xc8a2c, shared by echo4 and echo6 (echo6 runs first in the demo)
 FX.register('echo6', {
   init(params) {
     const mesh = sphereMesh(4), n = mesh.verts.length;
     const v0 = new Float32Array(n * 13); mesh.verts.forEach((v, i) => v0.set(v, i * 13));
     const uv = mesh.faces.map((f) => f.map((i) => [f32(mesh.verts[i][0] * 0.0019), f32(mesh.verts[i][1] * 0.0019)]));
-    return { expr: compileExpr(params.trim().split(/\s+/)[0]), prev: 0, A: 0, P: 0, tex: blobTexture(ECHO6_SEED, 5, 12), mesh, uv, v0,
+    return { expr: compileExpr(params.trim().split(/\s+/)[0]), prev: 0, A: 0, P: 0, tex: blobTexture(5, 12), mesh, uv, v0,
       w: new Float32Array(n * 13), vt: new Float32Array(n * 13), M: new Float32Array(12), verts: [new Vtx(), new Vtx(), new Vtx()] };
   },
   run(st, ev, ctx) {
@@ -712,4 +706,4 @@ export function echo6Frame(st, dt, screen) {
     drawTri(a, b, c, ctx);
   });
 }
-export const _test = { mIdent, mRotX, mRotY, mRotZ, mScale, mTrans, mXform, blobTexture, smear, lcgNext, echo4Geometry, sphereMesh, SCROLL };
+export const _test = { mIdent, mRotX, mRotY, mRotZ, mScale, mTrans, mXform, blobTexture, smear, echo4Geometry, sphereMesh, SCROLL };

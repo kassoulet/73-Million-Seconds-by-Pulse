@@ -1,9 +1,10 @@
 // scene3d.js - the 3D system of "73 million seconds": scene file loaders (UNLW .lwe, UEXP .exp, LWV objects), keyframe
 // animation, a software renderer and the `scene` effect (see API3D.md for the API used by the volume / flare modules).
+import { rsqrt } from './3d/rsqrt.js';
 import { FX } from '../core.js';
 import { Hooks } from '../engine.js';
 import { parseLWE, parseLWV, parseEXP } from './3d/formats.js';
-import { evalKeys } from './3d/anim.js';
+import { evalKeys, withEndKey } from './3d/anim.js';
 import { hpbToMatrix, hpbToObjectMatrix } from './3d/math3d.js';
 import { triTex32, triDelta16 } from './3d/raster.js';
 import { Corners, clip, cutTriangle, polygon, tri, NEAR } from './3d/polygon.js';
@@ -22,11 +23,11 @@ export class SceneObject {
     const n = positions.length / 3;
     const m = this.mesh || {}; const surfaces = m.surfaces || [{ name: 'mc', texture: '', color: [255, 255, 255], opacity: 255, mode: 4 }];
     // the polygons keep the material of the first polygon of the original object (not material 0)
-    const first = m.tsurf && m.tsurf.length ? m.tsurf[0] : 0;
+    const first = this.first ??= m.tsurf && m.tsurf.length ? m.tsurf[0] : 0;
     const tsurf = new Uint16Array(indices.length / 3); tsurf.fill(first);
     this.mesh = { positions, indices, normals: normals || computeNormals(positions, indices), uv: null, tsurf, surfaces };
     this.smooth = !(opts && opts.smooth === false);
-    this.bbox = bboxOf(positions); this.meshVersion++;
+    this.meshVersion++;                                      // the box around the object stays that of the file (the volumes are laid out in it)
   }
   getBBox() { return this.bbox; }
 }
@@ -57,10 +58,8 @@ export class Scene3D {
       const c = this.camera, ck = this.camsrc.keys; key(ck, 6);
       c.pos[0] = d[0]; c.pos[1] = d[1]; c.pos[2] = d[2]; hpbToMatrix(d[3], d[4], d[5], c.R);
       c.R[1] = -c.R[1]; c.R[4] = -c.R[4]; c.R[7] = -c.R[7]; // screen y points down
-    } else { // exp: positions are keyed in world space, geometry is stored in world space at frame 0
-      for (const o of this.objects) {
-        if (o.keys && o.keys.length) { key(o.keys, 3); const W = o.world; W[12] = d[0] - o.base[0]; W[13] = d[1] - o.base[1]; W[14] = d[2] - o.base[2]; o.pos = [d[0], d[1], d[2]]; }
-      }
+    } else {
+      for (const o of this.objects) { if (o.turn) turnObject(o, t); if (o.keys && o.keys.length) { key(o.keys, 3); o.world.set([d[0], d[1], d[2]], 12); o.pos = [d[0], d[1], d[2]]; } }
       for (const l of this.lights) { key(l.keys, 3); l.pos[0] = d[0]; l.pos[1] = d[1]; l.pos[2] = d[2]; }
       const cs = this.camsrc, c = this.camera; const e = new Float64Array(3), g = new Float64Array(3);
       evalKeys(cs.pos, t, e, cs.pos[cs.pos.length - 1].frame); evalKeys(cs.target, t, g, cs.target[cs.target.length - 1].frame);
@@ -70,7 +69,7 @@ export class Scene3D {
       let rx = fy * 1 - fz * 0, ry = fz * 0 - fx * 1, rz = 0; const rl = Math.hypot(rx, ry, rz) || 1; rx /= rl; ry /= rl; rz /= rl;
       const dx = fy * rz - fz * ry, dy = fz * rx - fx * rz, dz = fx * ry - fy * rx;
       const R = c.R; R[0] = rx; R[3] = ry; R[6] = rz; R[1] = dx; R[4] = dy; R[7] = dz; R[2] = fx; R[5] = fy; R[8] = fz;
-      const fov = cs.fov.length ? cs.fov[0].value : 0.8; c.fov = fov; c.zoom = this.width * 0.5 / Math.tan(fov * 0.5);
+      const fov = cs.fov.length ? cs.fov[0].value : 0.8; c.fov = fov; c.zoom = Math.fround(this.width * 0.5 / Math.tan(fov * 0.5)); c.zoomY = Math.fround(c.zoom * (this.height / this.width) * (4 / 3));     // camera +0x20, +0x24: the pixels of 320x200 are not square
     }
   }
   /** World point -> camera space [x,y,z] into out (Float64Array(3)) */
@@ -132,6 +131,30 @@ function makeObject(name, kind, lwv, keys, shading, lwotr) {
   return o;
 }
 
+/** 0x23c50: spherical interpolation of two quaternions (not brought to length 1) */
+function slerp(p, q, t) {
+  let dot = p[0] * q[0] + p[1] * q[1] + p[2] * q[2] + p[3] * q[3], sign = 1; if (dot < 0) { dot = -dot; sign = -1; }
+  let s0 = 1 - t, s1 = t; if (1 - dot >= 1e-5) { const a = Math.acos(dot), k = 1 / Math.sin(a); s0 = Math.sin((1 - t) * a) * k; s1 = Math.sin(t * a) * k; }
+  return p.map((v, i) => Math.fround(s0 * v + sign * s1 * q[i]));
+}
+/** The boxes have one rotation key.  The original puts an end key at frame 65534 behind it, with a rotation nobody set, and so the boxes turn very slowly
+ *  towards it (0x24c88; 0.8 degrees after 19 s).  These end rotations (w x y z) were read from the original's memory; where they come from is not known. */
+const LAST_FRAME = 65534, END_TURN = { 'box2.exp': [0.7615388631820679, -0.6481192111968994, 0.0, 0.6481192111968994], 'box3.exp': [0.6954090595245361, 0.7186141014099121, 0.0, -0.7186141014099121] }, NO_TURN = [0, 0, 0, 0];
+function turnObject(o, frame) {
+  const t = Math.fround(frame / LAST_FRAME), start = o.turn.from, W = o.world;
+  const [w, x, y, z] = slerp(slerp(start, o.turn.to, t), slerp(start, NO_TURN, t), 2 * t * (1 - t));                       // squad with an end tangent of zero
+  W[0] = 1 - 2 * (y * y + z * z); W[1] = 2 * (x * y - w * z); W[2] = 2 * (x * z + w * y);                                 // 0x2e4bc
+  W[4] = 2 * (x * y + w * z); W[5] = 1 - 2 * (x * x + z * z); W[6] = 2 * (y * z - w * x);
+  W[8] = 2 * (x * z - w * y); W[9] = 2 * (y * z + w * x); W[10] = 1 - 2 * (x * x + y * y);
+}
+
+/** 3D Studio files hold the corners in world space; the original turns them back into the object's own axes (they are also the axes of the volumes). */
+function ownSpace(P, tm) {
+  const out = new Float32Array(P.length);
+  for (let i = 0; i < P.length; i += 3) for (let k = 0; k < 3; k++) out[i + k] = (P[i] - tm[9]) * tm[k * 3] + (P[i + 1] - tm[10]) * tm[k * 3 + 1] + (P[i + 2] - tm[11]) * tm[k * 3 + 2];
+  return out;
+}
+
 /** Hooks.loadScene: `loadscene file buffer flag`. ctx.lwotr / ctx.lwoshading at load time are baked into the surfaces (as the original does). */
 // The original's lwotr / lwoshading globals start at 7 / 3 (data at 0xc3258); the engine's ctx defaults (255 / 4) only apply once the script has issued the commands.
 function surfaceDefaults(ctx) {
@@ -151,13 +174,15 @@ export function loadScene(file, bufName, flag, ctx) {
       const so = new SceneObject(o.name, 'object');
       const n = o.positions.length / 3;
       const surfaces = mats.map((m) => ({ name: m.name, texture: m.texture, color: m.diffuse.map((x) => x * 255), opacity: m.opacity, mode: m.mode }));
-      so.mesh = { positions: o.positions, normals: computeNormals(o.positions, o.indices), uv: null, uvs: o.uvs, triUV: o.triUV, indices: o.indices, tsurf: o.tmat, surfaces };
-      so.bbox = bboxOf(o.positions); so.keys = o.pos.length ? o.pos.map((k) => ({ frame: k.frame, v: k.v, tension: k.tension, continuity: k.continuity, bias: 0, linear: k.linear })) : null;
-      so.base = o.pos.length ? o.pos[0].v.slice() : [0, 0, 0]; S.objects.push(so);
+      const positions = ownSpace(o.positions, o.tm); for (let r = 0; r < 4; r++) for (let k = 0; k < 3; k++) so.world[r * 4 + k] = o.tm[r * 3 + k];
+      so.mesh = { positions, normals: computeNormals(positions, o.indices), uv: null, uvs: o.uvs, triUV: o.triUV, indices: o.indices, tsurf: o.tmat, surfaces };
+      so.bbox = bboxOf(positions); so.keys = o.pos.length ? o.pos.map((k) => ({ frame: k.frame, v: k.v, tension: k.tension, continuity: k.continuity, bias: 0, linear: k.linear })) : null;
+      if (END_TURN[f] && o.rot.length) so.turn = { from: o.rot[0].q.slice(1, 5), to: END_TURN[f] };
+      S.objects.push(so);
     }
     for (const l of d.lights) S.lights.push({ name: l.name, color: l.color, pos: [0, 0, 0], keys: l.pos.map((k) => ({ frame: k.frame, v: k.v, tension: k.tension, continuity: k.continuity, bias: 0, linear: k.linear })) });
     const c = d.cameras[0]; const kk = (a) => a.map((k) => ({ frame: k.frame, v: k.v, tension: k.tension, continuity: k.continuity, bias: 0, linear: k.linear }));
-    S.camsrc = { pos: kk(c.pos), target: kk(c.target), fov: c.fov, roll: c.roll };
+    S.camsrc = { pos: withEndKey(kk(c.pos)), target: withEndKey(kk(c.target)), fov: c.fov, roll: c.roll };
   } else {
     const sd = surfaceDefaults(ctx); const d = parseLWE(u8); S = new Scene3D(f, 'lwe'); S.duration = d.duration;
     for (const o of d.objects) {
@@ -167,7 +192,7 @@ export function loadScene(file, bufName, flag, ctx) {
     }
     for (const n of d.nulls) S.nulls.push(makeObject(n.name, 'null', null, n.keys, 0, 0));
     for (const l of d.lights) S.lights.push({ name: 'light', color: l.color, pos: [0, 0, 0], keys: l.keys });
-    S.camsrc = d.cameras[0]; S.camera.zoom = 359.37;
+    S.camsrc = d.cameras[0]; S.camera.zoom = S.camera.zoomY = 359.37;
   }
   S.flag = flag || ''; S.lwotr = surfaceDefaults(ctx)[0]; S.lwoshading = surfaceDefaults(ctx)[1]; S.width = 320; S.height = 200;
   S.evaluate(0);
@@ -192,7 +217,7 @@ const blendCache = new Map();
 function blendTables(ctx, name, opacity) {
   const key = name + '/' + opacity; let t = blendCache.get(key); if (t) return t;
   const rgb = getTex(ctx, name, 32), tex = new Uint32Array(65536), keep = new Uint8Array(256), part = 1 - opacity * Math.fround(1 / 255);
-  const w = (c) => Math.floor((c & 252) * opacity / 255);
+  const bits = /jpg$/i.test(name) ? 255 : 252, w = (c) => Math.floor((c & bits) * opacity / 255);      // the JPEG texture is kept in 32 bit, without a palette
   for (let i = 0; i < 65536; i++) { const c = rgb[i]; tex[i] = w(c >> 16 & 255) << 16 | w(c >> 8 & 255) << 8 | w(c & 255); }
   for (let i = 0; i < 256; i++) keep[i] = Math.floor(i * part);
   blendCache.set(key, t = { tex, keep: opacity >= 255 ? null : keep }); return t;
@@ -219,14 +244,20 @@ class FaceList {
 }
 
 const _m = new Float32Array(12);
+/** Matrix from an object's own space to camera space, one row per camera axis (0x1286d0). */
+export function objectToCamera(scene, o, out) {
+  const cam = scene.camera, R = cam.R, W = o.world;
+  for (let k = 0; k < 3; k++) {
+    for (let i = 0; i < 3; i++) out[k * 4 + i] = R[k] * W[i * 4] + R[3 + k] * W[i * 4 + 1] + R[6 + k] * W[i * 4 + 2];
+    out[k * 4 + 3] = R[k] * (W[12] - cam.pos[0]) + R[3 + k] * (W[13] - cam.pos[1]) + R[6 + k] * (W[14] - cam.pos[2]);
+  }
+  return out;
+}
 /** Camera transform of an object's corners (0x5852a, 0x89078): positions, outside bits, screen positions, environment map coordinates. */
 function transform(scene, o) {
-  const m = o.mesh, P = m.positions, N = m.normals, n = P.length / 3, cam = scene.camera, R = cam.R, W = o.world;
-  const c = o.corners && o.corners.count === n ? o.corners : (o.corners = new Corners(n)); c.view(scene.width, scene.height, cam.zoom); c.next = n;
-  for (let k = 0; k < 3; k++) {                              // object -> camera, one row per camera axis
-    for (let i = 0; i < 3; i++) _m[k * 4 + i] = R[k] * W[i * 4] + R[3 + k] * W[i * 4 + 1] + R[6 + k] * W[i * 4 + 2];
-    _m[k * 4 + 3] = R[k] * (W[12] - cam.pos[0]) + R[3 + k] * (W[13] - cam.pos[1]) + R[6 + k] * (W[14] - cam.pos[2]);
-  }
+  const m = o.mesh, P = m.positions, N = m.normals, n = P.length / 3, cam = scene.camera;
+  const c = o.corners && o.corners.count === n ? o.corners : (o.corners = new Corners(n)); c.view(scene.width, scene.height, cam.zoom, cam.zoomY); c.next = n;
+  objectToCamera(scene, o, _m);
   const [a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3] = _m, ENV = 127;                                             // 0xbac84
   for (let i = 0, p = 0; i < n; i++, p += 3) {
     const x = P[p], y = P[p + 1], z = P[p + 2], nx = N[p], ny = N[p + 1], nz = N[p + 2];
@@ -311,6 +342,19 @@ FX.register('scene', {
   },
 });
 
+/** Normals of the faces and corners after the corners moved, with the table 1/sqrt (0x5313e): lengths are off by up to 1 %. */
+function quickNormals(m, N, F) {
+  const P = m.positions, I = m.indices, f32 = Math.fround; N.fill(0);
+  for (let t = 0; t < I.length; t += 3) {
+    const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
+    const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, r = rsqrt(nx * nx + ny * ny + nz * nz);
+    F[t] = nx * r; F[t + 1] = ny * r; F[t + 2] = nz * r;
+    for (let k = 0; k < 3; k++) { N[a + k] += F[t + k]; N[b + k] += F[t + k]; N[c + k] += F[t + k]; }
+  }
+  for (let i = 0; i < N.length; i += 3) { const r = rsqrt(N[i] * N[i] + N[i + 1] * N[i + 1] + N[i + 2] * N[i + 2]); N[i] *= r; N[i + 1] *= r; N[i + 2] *= r; }
+}
+
 // ------------------------------------------------------------------------------------------------ displace247 (0x14c00 / 0x14ee4)
 // params "scene object e0 e1 e2": every vertex is moved radially from the object's centroid by
 //   v' = c + (v - c) * (1 + e0 * sin(|v - c| * e2 + e1 * Frame))        (e0 amplitude, e1 phase speed per centisecond, e2 spatial frequency)
@@ -319,16 +363,16 @@ FX.register('displace247', {
   init(params, ev, ctx) {
     const a = params.trim().split(/\s+/); const scene = getScene(ctx, a[0]); if (!scene) throw new Error('Disp247: Scene (' + a[0] + ') not found');
     const obj = scene.getObject(a[1]); if (!obj) throw new Error('Disp247: Object (' + a[1] + ') not found');
-    const P = obj.mesh.positions, n = P.length / 3, c = [0, 0, 0];
-    for (let i = 0; i < n; i++) { c[0] += P[i * 3]; c[1] += P[i * 3 + 1]; c[2] += P[i * 3 + 2]; }
-    c[0] /= n; c[1] /= n; c[2] /= n;
-    const rel = new Float32Array(n * 3), dist = new Float32Array(n);
-    for (let i = 0; i < n; i++) { const x = P[i * 3] - c[0], y = P[i * 3 + 1] - c[1], z = P[i * 3 + 2] - c[2]; rel[i * 3] = x; rel[i * 3 + 1] = y; rel[i * 3 + 2] = z; dist[i] = Math.hypot(x, y, z); }
-    return { obj, c, rel, dist, out: new Float32Array(n * 3), e: a.slice(2, 5).map((s) => ctx.expr(s)) };
+    const P = obj.mesh.positions, n = P.length / 3, c = new Float32Array(3), rel = new Float32Array(n * 3), dist = new Float32Array(n);
+    for (let i = 0; i < n * 3; i++) c[i % 3] += P[i];                     // the sums are kept in float32
+    for (let k = 0; k < 3; k++) c[k] /= n;
+    for (let i = 0; i < n * 3; i++) rel[i] = P[i] - c[i % 3];
+    for (let i = 0; i < n; i++) { const x = rel[i * 3], y = rel[i * 3 + 1], z = rel[i * 3 + 2]; dist[i] = Math.sqrt(x * x + y * y + z * z); }
+    return { obj, c, rel, dist, out: new Float32Array(n * 3), N: new Float32Array(n * 3), F: new Float32Array(obj.mesh.indices.length), e: a.slice(2, 5).map((s) => ctx.expr(s)) };
   },
   run(st, ev) {
-    const F = ev.local, A = st.e[0](F), speed = st.e[1](F), freq = st.e[2](F), ph = speed * F, n = st.dist.length, o = st.out, r = st.rel, d = st.dist, c = st.c;
+    const F = ev.local, f32 = Math.fround, A = f32(st.e[0](F)), speed = f32(st.e[1](F)), freq = f32(st.e[2](F)), ph = f32(speed * F), n = st.dist.length, o = st.out, r = st.rel, d = st.dist, c = st.c;
     for (let i = 0; i < n; i++) { const s = 1 + A * Math.sin(d[i] * freq + ph); o[i * 3] = r[i * 3] * s + c[0]; o[i * 3 + 1] = r[i * 3 + 1] * s + c[1]; o[i * 3 + 2] = r[i * 3 + 2] * s + c[2]; }
-    const m = st.obj.mesh; m.positions = o; m.normals = computeNormals(o, m.indices); m.faceNormals = null;
+    const m = st.obj.mesh; m.positions = o; quickNormals(m, st.N, st.F); m.normals = st.N; m.faceNormals = st.F;
   },
 });

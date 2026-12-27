@@ -52,7 +52,9 @@ FX.register('fade', {
 so the order of events inside a layer *is* the compositing order. Time-varying parameters are expressions of `Frame`, evaluated every frame.
 
 One thing is **not** deterministic in the original sense and the port copies the original's solution: every `rand()` in the demo (particles, texture blobs, parasite bands) is the
-Watcom CRT LCG (`seed*0x41C64E6D + 12345`, bits 16..30) never seeded, so each run produces the same sequence; the port regenerates it from the same seed.
+Watcom CRT LCG (`seed*0x41C64E6D + 12345`, bits 16..30) never seeded, so each run produces the same sequence. The whole demo shares one stream, and the port draws from it in the same order (`docs/js/rand.js`): 2 values
+at the start, 48 per `parasite`, 400 per particle emitter plus 5 per reborn particle, 5000 for each blob texture of `echo6` and `echo4`. Because particles are reborn picture by picture, the texture of `echo4`, a minute later, depends on the
+picture rate at which the smoke scene was shown.
 
 ## 2. The 2D buffer effects
 
@@ -101,8 +103,8 @@ broken** (`mov dl,[esi]` then `xor edx,edx`), so the -2.0 coefficient contribute
 
 `interpolator` integrates a delta-coded 16 bit buffer row by row (`acc += d; out = acc>>>0 > 255 ? 255 : acc`): see section 3, it is the reader for the beam scene. `palette` converts 8 to 32 bit from a raw
 VGA DAC dump of 6 bit components with `(r<<16|g<<8|b) << 2`, so 63 becomes 252 and white never reaches 255. `colordistort` is `out = m2.bin[in]` on bytes. `fillbuffer` is a memset to 0
-(its parameter is parsed and ignored). `blit` between equal depths is a memcpy; **the cross-depth conversion goes through the original's video library, which the emulator cannot run, so the rule used
-by the port (grey ramp / luma) is an assumption and unverified.**
+(its parameter is parsed and ignored). `blit` between equal depths is a memcpy; from 32 to 8 bit it gives
+`(r>>2) + (g>>1) + (b>>2)`, each part cut off on its own (found by comparing buffers, 0 of 64000 pixels differ in each of the 3 pictures compared; the converter itself was not read).
 
 ## 3. The 3D scenes (`scene` effect)
 
@@ -210,7 +212,7 @@ The mapper works on an 8x8 grid (41x26 corner points): corner texture coordinate
 
 ### parasite - wobbling texture bands (exact: 3 frames, 0 of 64000 pixels)
 
-Each scanline is cut into 16 bands whose left edges follow `X[j] = trunc(40*sin(y*K1[j] + e*K2[j]) * sin(0.01*y + e*K4[j]) + 40*j)`, `e = 0.01*time`, K's drawn once from the unseeded `rand()`. Bands are painted right to left with a one-pixel strip of `som.png` stretched to the band width, row `(37*j + y + 40*e) & 255`.
+Each scanline is cut into 16 bands whose left edges follow `X[j] = trunc(40*sin(y*K1[j] + e*K2[j]) * sin(0.01*y + e*K4[j]) + 40*j)`, `e = 0.01*time`, K's drawn from the unseeded `rand()` at every start of a `parasite` into tables that all of them share: when the second one starts, the bands of the first one jump too. Bands are painted right to left with a one-pixel strip of `som.png` stretched to the band width, row `(37*j + y + 40*e) & 255`.
 Colour comes from a 256x256 table of 32 bit colours: palette entry times `cos^3((1 - L/256)*pi/2)/64`, with the level `L = min(255, 32*255/width)` - wide bands dark, narrow bands bright, hence the pulsing glow. The step through the texture row is the 16.16 value `255/width`.
 
 ```js
@@ -260,7 +262,10 @@ for (const e of TRI[cs]) out[n++] = e + (s - 273);
 ### volumesprites (245 - 262 s, blitter bit-identical on 8 sprites)
 
 The last scene draws no polygons (`renderoff`). For each voxel with `35*value >= 1` (clamped to 120), the voxel position inside the bounding box of `box01` is transformed with the scene camera and drawn as a square of `35*value*150/z` pixels (skipped under 3.5), additively, with a palette ramp `pal[i] = i/160 * colour * 256`.
-**Quirk reproduced:** the texture and the colour are not taken from the scene but from a global "current material" the flare effects left behind (measured at t = 237 s: `f2.omni01`, texture `flare2`, colour (0.38, 0.553, 0.494), hence teal star sprites). The projection relies on `scene3d.js`.
+The texture and the colour are those of the scene's own light `f2.Omni01` (`flare2`, colour 97 141 126, hence teal star sprites). The field lies in the object's own axes: `box01` was modelled standing on its base and then turned by 90 degrees.
+
+**Quirk reproduced:** the box has a single rotation key. The original puts an end key at frame 65534 behind it, holding a rotation that nobody set, and interpolates towards that. So the cloud of sprites turns very slowly, 0.8 degrees in 19 s.
+The two end rotations (`box2.exp`, `box3.exp`) were read from memory.
 
 ## 6. What is exact, what is not (summary)
 
@@ -268,12 +273,12 @@ The last scene draws no polygons (`renderoff`). For each voxel with `35*value >=
 |---|---|
 | fade, xfade, blend, interpolator, palette, colordistort, matrix, lowpass 32 bit | byte exact vs original |
 | lowpass 8 bit | exact if scratch-row state equals the original's, else the 4 right-most columns differ |
-| blit between different depths | assumed rule, not verified |
+| blit 32 to 8 bit | exact on 3 pictures (rule fitted, not read in the code); 8 to 32 bit exact on 4 |
 | radialblur, echo, echo4, echo6, reebok, parasite, playrgbani | pixel exact on 3 - 5 captured frames each |
 | flares blitter, volumesprites blitter, volumes, metaballs, marching cubes | bit-identical on the tested inputs |
 | 3D transforms / animation | camera and corners within 1e-5 of the original's memory, not bit exact |
 | aziz1 shadow-volume beams | 0 to 6 of 64000 values differ in the 4 pictures compared |
 | 8 bit `smoke.exp` scene | draws nothing, as the original |
-| 32 bit scenes `aziz2`, `vol` | 0 to 36 of 64000 pixels differ in the 6 pictures compared; `obj1` and `box3` further off (README) |
+| 32 bit scenes `aziz2`, `vol` | 0 to 36 of 64000 pixels differ in the 6 pictures compared; `obj1` 4 and `box3` 1 pixel in the one picture compared of each |
 
 The golden harness renders at 0.2 s per frame and can only be started from t=0 (the script consumes one command per frame) or with the `COARSE` fast-forward; feedback effects therefore need a warm-up (`render.mjs --warm=1.5`) before a frame can be compared at an arbitrary time.

@@ -5,7 +5,7 @@
 painter's algorithm; the original even prints "RSorting range exceeded" when a bucket index leaves 0..1023) and hands each polygon to one of about 25 handwritten scanline fillers
 (<code>0x612fc ... 0x74f88</code>) chosen from the target depth (8, 16 or 32 bit), the surface shading mode and its transparency. Only two fillers are used by the demo:
 the textured, alpha blended filler <code>0x6f75c</code> for the 32-bit scenes (affine u,v taken from an environment map: the camera-space vertex normal selects the texel,
-<code>u = 128 + 127.5*n.x</code>, <code>v = 128 + 127.5*n.y</code> on a 256x256 texture such as <code>echo.png</code>), and the <em>beam</em> filler <code>0x612fc</code> for the 16-bit target of <code>aziz1.lwe</code>.</p>
+<code>u = 128 + 127*n.x</code>, <code>v = 128 + 127*n.y</code> on a 256x256 texture such as <code>echo.png</code>), and the <em>beam</em> filler <code>0x612fc</code> for the 16-bit target of <code>aziz1.lwe</code>.</p>
 <p>All fillers convert floats to 16.16 fixed point with the classic <em>magic number</em> trick: adding 1.5*2<sup>36</sup> (<code>[0xc8c30]</code> = 0x51c00000) to a float leaves the 16.16 fixed-point value in
 the low dword of the double that is then stored. This only works with the x87 precision control set to 53/64 bits. <strong>This is why the first golden frames of the 3D scenes were black</strong>:
 the emulation snapshot restored the CPU registers but not the FPU control word, so Unicorn ran with FPCW=0 (24-bit precision, all exceptions unmasked), the sum was rounded to single precision,
@@ -33,14 +33,11 @@ covering each pixel, i.e. the radial light shafts of the first scene. Cost per s
 </pre>
 <pre class="js">
 // raster.js: triDelta16 - same edge rounding as the original ((x*65536 + 0xfff0) >> 16 == ceil(x - 1/16))
-function spanDelta(y, xl, ul, vl, xr) {
-  let x0 = q(xl), x1 = q(xr); if (x1 &lt;= x0) return; /* clip to the row */
-  const p = y * _W; _dst[p + x0] += _k; if (x1 &lt; _W) _dst[p + x1] -= _k;      // Uint16Array wraps like the original
-}
+for each row: x0 = pixel(left), x1 = pixel(right); if (x1 &gt; x0) { dst[row + x0] += k; dst[row + x1] -= k; }      // Uint16Array wraps like the original
 </pre>
 <p>Measured on the original buffer (frame 520 of aziz1): every row sums to exactly zero, the deltas are multiples of 2 (the weight of a prism quad; weight 7 is used for the polygon itself) and the
-object's shadow shows up as the dark core of the image. The port reproduces the overall structure (dark core, radial wedges) but not pixel for pixel: the original rejects quads with a vertex behind the camera
-through an outcode flag and re-uses stale screen coordinates, which is not reproducible (mean integrated value 32 in the original, 55 in the port; mean absolute difference 26).</p>
+object's shadow shows up as the dark core of the image. The corners of a side quad are listed as v0, v1, shadow0, shadow1, a polygon that crosses
+itself (<code>0x2b874</code>); with that order and the clipping in camera space (<code>0x60d90</code>) the port's buffer differs from the original's in 0 to 6 of 64000 values.</p>
 <pre class="asm">
 ; 0x2b915  prism: vertex + (vertex - light) * 9999, done for all three vertices of the polygon (camera space +0x18,+0x1c,+0x28)
 2b91b  fld  dword ptr [eax + 0x18]
@@ -52,7 +49,8 @@ through an outcode flag and re-uses stale screen coordinates, which is not repro
 2b935  fstp dword ptr [ebp - 0x140]
 </pre>
 <p>The 32-bit scenes (aziz2.lwe, vol.lwe, obj1.lwe, the boxes) are drawn with the textured filler. Their transparency is the surface byte <code>+0xa7</code> (<code>lwotr</code>: 255 = opaque, 57 = 22 %);
-aziz2 shows the same translucent, environment-mapped bubbles as the original (compared by eye with the golden frame). The 8-bit scene (smoke.exp into SCREEN8) is drawn with the luminance of the texture as palette index (approximation).</p>
+0 to 9 of 64000 pixels differ in the pictures compared of aziz2
+(<code>tools/cmp-scene.mjs</code>). The 8-bit scene (smoke.exp into SCREEN8) draws nothing: the drawing loop only knows 16 and 32 bit buffers (<code>0x2bbdb</code>).</p>
 <dl class="facts">
 <dt>Original</dt><dd>render <code>0x4fa0</code>, sort + draw <code>0x2b21f</code>, setup <code>0x27b7c</code>, fillers <code>0x612fc</code> (beams), <code>0x6f75c</code> (textured alpha)</dd>
 <dt>Port</dt><dd><code>docs/js/fx/scene3d.js</code> (pipeline), <code>docs/js/fx/3d/raster.js</code> (fillers)</dd>

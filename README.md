@@ -64,7 +64,7 @@ A 60 Hz screen skips some pictures. Before 2026-12-26 the player drew one pictur
 are 14 % shorter in seconds. Nothing *moves* per picture, so no speed is held by choice.
 
 **Jumps show the same picture as playing**: `node tools/seektest.mjs` plays all 18335 pictures, then jumps to 506 of them: 0 differing; and an irregular screen
-(1 to 6 pictures per refresh): 7503 shown, 0 differing; and with every second picture skipped, both ways round: 18335 shown, 0 differing. Slowest jump 396 ms in node (picture 9411), mean 33 ms.
+(1 to 6 pictures per refresh): 7503 shown, 0 differing; and with every second picture skipped, both ways round: 18335 shown, 0 differing. Slowest jump 452 ms in node (picture 9411), mean 42 ms.
 Skipped pictures are not drawn, only their state is brought forward. The 8 bit lowpass keeps 4 bytes that never forget their past; they come from the table
 `docs/assets/carry.bin` (`node tools/mkcarry.mjs`, to be run again after any change of a picture; then `seektest`).
 
@@ -84,39 +84,47 @@ node tools/cmp-rate.mjs ~/tmp/claude/r73/r6.0 ~/tmp/claude/r73/r17.12
 | 5.0 | 2311 | 60 | 3 | 0.001 | 100.00 % |
 | 40.19 s | 2815 | 50 | 16 | 0.001 | 100.00 % |
 | 6.0 | 2850 | 40 | 36 | 0.002 | 100.00 % |
-| 7.0 | 3388 | 60 | 5 | 0.465 | 100.00 % |
-| 8.0 | 3926 | 40 | 0 | 2.646 | 92.55 % |
-| 9.36 | 4363 | 110 | 0 | 2.715 | 95.03 % |
-| 11.50 | 5558 | 90 | 82 | 0.015 | 100.00 % |
-| 12.20 | 5844 | 50 | 0 | 37.386 | 5.00 % |
-| 12.60 | 6180 | 160 | 2 | 4.067 | 90.67 % |
-| 15.16 | 7425 | 110 | 0 | 3.084 | 95.92 % |
-| 17.0 | 8367 | 50 | 0 | 12.118 | 80.87 % |
-| 17.12 | 8468 | 1040 | 41 | 0.363 | 99.42 % |
-| 22.50 | 11479 | 110 | 24 | 1.856 | 89.86 % |
-| 24.0 | 12135 | 50 | 0 | 8.315 | 44.31 % |
-| 25.0 | 12673 | 50 | 0 | 17.466 | 44.60 % |
-| 26.0 | 13211 | 70 | 37 | 0.005 | 99.97 % |
-| 28.30 | 14540 | 40 | 0 | 2.634 | 88.84 % |
-| 29.0 | 14826 | 70 | 18 | 0.006 | 100.00 % |
+| 7.0 | 3388 | 60 | 34 | 0.000 | 100.00 % |
+| 8.0 | 3926 | 40 | 8 | 0.001 | 100.00 % |
+| 9.36 | 4363 | 110 | 17 | 0.001 | 100.00 % |
+| 11.50 | 5558 | 90 | 90 | 0.000 | 100.00 % |
+| 12.20 | 5844 | 50 | 8 | 0.004 | 100.00 % |
+| 12.60 | 6180 | 160 | 38 | 0.001 | 100.00 % |
+| 15.16 | 7425 | 110 | 64 | 0.000 | 100.00 % |
+| 17.0 | 8367 | 50 | 0 | 0.003 | 99.98 % |
+| 17.12 | 8468 | 1040 | 920 | 0.001 | 100.00 % |
+| 22.50 | 11479 | 110 | 24 | 0.057 | 99.99 % |
+| 24.0 | 12135 | 50 | 0 | 0.103 | 99.71 % |
+| 25.0 | 12673 | 50 | 0 | 0.240 | 99.30 % |
+| 26.0 | 13211 | 70 | 55 | 0.084 | 100.00 % |
+| 28.30 | 14540 | 40 | 3 | 0.036 | 99.94 % |
+| 29.0 | 14826 | 70 | 18 | 0.001 | 100.00 % |
 | 30.0 | 15364 | 40 | 0 | 0.005 | 99.99 % |
 | 31.30 | 16155 | 40 | 0 | 0.008 | 99.99 % |
-| 32.0 | 16441 | 90 | 2 | 3.676 | 94.89 % |
-| 34.30 | 17770 | 40 | 0 | 48.700 | 34.67 % |
+| 32.0 | 16441 | 90 | 36 | 0.000 | 100.00 % |
+| 34.30 | 17770 | 40 | 1 | 0.006 | 99.98 % |
 
 `golden_rate.py` needs the Python modules unicorn 2.1.4 (`pip install unicorn`) and `re/state.bin` (`boot.py`); capstone only for the disassembly tools (`ds.py`, `fx.py`). **A window depends on the windows recorded before it**:
 between windows the emulated clock takes 0.5 s steps whose place depends on them, and what a scene keeps from picture to picture carries that over. So compare a window only with the same list of windows.
-The rows are three runs: 0.0:60 1.30:70 3.5:90 3.50:60 5.0:60 `40.19:50` 7.0:60 8.0:40 9.36:110 11.50:90 12.20:50 12.60:160 15.16:110 17.0:50, then 24.0:50 25.0:50 26.0:70 28.30:40 29.0:70 30.0:40 31.30:40 32.0:90 34.30:40,
-then 6.0:40 17.12:1040 22.50:110.
+The rows are four runs: 0.0:60 1.30:70 3.5:90 3.50:60 5.0:60 `40.19:50` 7.0:60 8.0:40 9.36:110 11.50:90 12.20:50 12.60:160 15.16:110 17.0:50; 6.0:40 17.12:1040 22.50:110;
+24.0:50 25.0:50; and 24.0:50 25.0:50 26.0:70 28.30:40 29.0:70 30.0:40 31.30:40 32.0:90 34.30:40 (its rows from 26.0 on). In the last three every picture from 6180 to 7424 is drawn, because the particles there use up random numbers
+picture by picture and the textures of echo6 and echo4 are made from the numbers after them; the run for 24.0 and 25.0 also draws the picture before every script group (causes in `re/NOTES.md`).
 
-<!--STATUS-->
-So the port is **not** pixel exact. Since 2026-12-27 the 3D scenes of the first 41 s match the original to a few pixels per picture, with at most 6 to 9 levels of difference in one of them: the renderer was rewritten from the original's code
-(before: mean errors of 53.4, 45.6, 16.9 and 14.5 in windows 3.5, 3.50, 1.30 and 5.0; causes in `re/NOTES.md`). `re/scene_dump.py` and `tools/cmp-scene.mjs` compare it stage by stage with the original's memory (camera, corners, normals,
-buffer after each scene call), `tools/test-raster.mjs` the triangle fillers with the original's: 168 triangles, 0 differ. Two things in it were fitted to tables read from the original's memory, not read in its code: the rounding of the
-two blend tables. What still differs is listed by window above.
-<!--/STATUS-->
-The `echo` buffer itself (SCREEN8, `BUF=4`) equals the original's in 230 of 240 pictures from 17.12. The blur kick equals the original's in 257 of 260 pictures from 9.36 (largest difference 0.0001).
-Not compared: every picture outside these windows (2700 of 18335 were).
+**What still differs** in these windows are a few pixels per picture, by a few levels in most of them; the largest mean error is 0.24 of 255 (25.0). In 26.0 one picture (13213, error 5.8) carries most of the error: the picture before it comes from `echo4`, and that run did not draw the picture before each script group; recorded with that picture (`event_dump.py`), 181 pixels differ by at most 2 levels. Known places: a few edge pixels of the 3D scenes, 2400 to 2700 slightly different pixels (mean 0.06 to 0.09 levels) in the
+8 bit buffer of `echo4` at pictures 12137 and 12700, 197 pixels of the sprites at picture 17775, and the rounding of the fade in window 0.0 (one level). Their causes were not looked for.
+Before 2026-12-27 the 3D scenes and several others were far off (mean errors of 53.4 in window 3.5, 48.7 in 34.30, 42.4 in 28.30, 37.4 in 12.20); the causes, with addresses, are in `re/NOTES.md`.
+
+**Taken from the original's memory or fitted, not derived**: the two end rotations of the boxes in `box2.exp` and `box3.exp` (an end key nobody set, `END_TURN` in `docs/js/fx/scene3d.js`); the decoded JPEG pictures `tlo.png`, `tlo2.png`, `envb.png` (the output of the
+original's own decoder, `re/jpeg_dump.py`); the rounding of the two blend tables and the rule of the 32 to 8 bit `blit` (formulas that match, the code was not read).
+
+**Tools**: `re/event_dump.py` + `tools/cmp-events.mjs` compare every effect of a picture on its own, `re/scene_dump.py` + `tools/cmp-scene.mjs` the 3D scenes stage by stage (camera, corners, normals, buffer), `tools/test-raster.mjs` the triangle fillers with
+the original's (168 triangles, 0 differ), `re/rand_trace.py` lists who draws random numbers.
+
+The `echo` buffer itself (SCREEN8, `BUF=4`) equals the original's in 230 of 240 pictures from 17.12 (measured 2026-12-26, before the changes of 2026-12-27). The blur kick equals the original's in 257 of 260 pictures from 9.36 (largest difference 0.0001; same date).
+Not compared: every picture outside these windows (2740 of 18335 were).
+
+**In Firefox** after the changes of 2026-12-27 (headless, muted, load 2 to 3, 60 Hz screen), 15 places from 6 to 251 s: 59.8 to 60.3 new pictures/s, 2 to 7 ms per picture, worst single picture 20 ms, slowest jump 49 ms, pause + jump gives the same
+picture as playing at all of them. The fuller test below is from 2026-12-26 and was not repeated (nor the simulated 144 Hz screen).
 
 **In Firefox** (headless, muted, on this machine with a load of 1 to 3; `node tools/fftest.mjs 60 $(seq -s, 1 5 256)`, the same with `144`), tested every 5 s, 52 places: at 60 Hz 59.1 to 60.3 new pictures/s,
 on a simulated 144 Hz screen 69.9 to 70.5. 1 to 9 ms per picture, worst single picture 28 ms, slowest jump 269 ms; pause + jump gives the same picture as playing at all places.

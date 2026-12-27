@@ -1,4 +1,5 @@
 // engine.js - script interpreter + event scheduler (port of the demo's "unr" engine).
+import { restartRand } from './rand.js';
 import { Buf, FX, compileExpr } from './core.js';
 import { timeOf } from './xmtime.js';
 
@@ -61,6 +62,7 @@ export class Engine {
   }
   reset() {
     for (const n in FX.registry) if (FX.registry[n].reset) FX.registry[n].reset();   // state the original keeps in globals
+    restartRand();
     this.rate = PICTURE_RATE; this.k = -1;                                                                      // last picture done
     this.bufs = Object.create(null); this.events = []; this.next = 0; this.seq = 0;
     this.scenes = Object.create(null); this.anims = Object.create(null);

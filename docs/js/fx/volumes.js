@@ -4,6 +4,8 @@
 // Everything is ported from the original code at 0x16000-0x19400 (effect functions), 0x57c98 (marching cubes,
 // hand-written asm) and 0x58f04 (sprite blitter); see docs/notes/volumes-*.html.
 import { FX } from '../core.js';
+import { flareTexture } from './flares.js';
+import { RSQRT, rsqrtApprox } from './3d/rsqrt.js';
 
 const N = 16, NN = 4096;                 // volume = 16^3 floats, index = x + 16*y + 256*z (the original: 0x4000 bytes)
 const f32 = Math.fround;
@@ -122,12 +124,6 @@ FX.register('metaballs', {
 
 // ---------------------------------------------------------------- marching cubes (0x57c98)
 // 1/sqrt mantissa table, generated at startup by 0x6258: entry i = top 8 bits of the mantissa of 1/sqrt(0.5 + i/256)
-const RSQRT = new Uint8Array(128);
-{
-  const f = new Float32Array(1), u = new Uint32Array(f.buffer);
-  for (let i = 0; i < 128; i++) { u[0] = 0x3f000000 | (i << 17); const r = new Float32Array([1 / Math.sqrt(f[0])]); u[0] = new Uint32Array(r.buffer)[0]; RSQRT[i] = ((u[0] + 0x2000) >>> 15) & 0xff; }
-  RSQRT[0x40] = 0xff;
-}
 // Triangle table (data segment 0xbda50: 256 cases x up to 5 triangles, terminated by -1) = the classic Lorensen/Bourke marching cubes
 // table in cube-edge numbers 0..11. Case = (inside-mask of the upper z plane << 4) | mask of the lower plane.
 const TRI_EDGES = ';038;091;138918;1b2;0381b2;9b2092;23828bb89;32a;02a80a;1092a3;12a1a99a8;31ba3b;01b0b88ba;30939aa9b;9b8ba8;487;403743;091874;491417713;1b2874;3743401b2;9b2920874;29b279237749;87432a;a74a42240;9108742a3;4a79a492a912;31b3ba748;1ba1a414074a;4879a09baa30;4a749a9ba;945;945038;045105;845853351;1b2945;3801b2459;5b2524420;25b352345384;9452a3;02a0a8459;0450512a3;2512852a8458;ba3b31945;45901881b8ba;5045a05baa30;5845b8ba8;987597;903935537;087071175;135375;987975b21;b21905503537;820852875b25;25b235375;75979832a;9759279022a7;2a3081187175;a12a71751;985875b31ba3;50759070a1b0a0b;a0ba30b05870507;a5b75a;b56;03856b;91056b;13818956b;156216;156162380;956960062;589528562382;2a3b56;a80a02b56;0912a356b;56b12992a9a8;6a3635531;0a805a01556a;36a063056095;6956a9a89;56b487;4034376b5;10956b874;b56179137749;621615487;152562340374;874950056062;793749392569296;32a748b56;56b4274022a7;0914872a356b;91292a9a474a56b;87435a31556a;5a156a1a074a0a4;095056063a36874;6956a949779a;b946b4;46b4b9038;b10b06604;8138618466b1;194142246;380192294246;042462;823842462;b94b46a32;0282a84b946b;32a0610466b1;6146b14182a181a;946963931a36;81a801a16941614;36a306046;684a86;76b7b88b9;03707b0b96b7;b7617b187108;b76b17137;162186198876;296219697039793;708760620;723627;2a3b86b98876;2702a70796b797b;10818717b6b72a3;a12a71b16617;869876961a36163;019a76;70876030aa06;76a;7a6;380a67;091a67;891813a67;b2167a;1b238067a;20929b67a;67a23bb38b89;732672;780706602;267273091;126168189867;b67b71173;b671b7178180;0730b709b67b;7b678b89b;648a68;3a6360064;8a6864910;964936913a63;64868a21b;1b23a00a6064;48a4a609229b;b39b23934a63436;832824426;024426;109243264483;149124264;83181686461b;b01b60640;43648363b093b39;b4964b;4597a6;038459a67;5105047a6;a67843345351;945b217a6;67a1b2038459;7a65b44b2420;384345352b25a67;732726594;945068026678;326367105504;682678281458185;945b61167173;1b6167170807945;4b045b0b367b3b7;7b678b5b44b8;65969aa98;3a6036065059;08a0a50515a6;63a653513;1b29a598aa65;03a0a60695961b2;a58a65850b25052;63a65323bb35;598582526328;965906026;185108586328682;165261;1631b6368596869;b01b60905506;0835b6;b65;ab57a5;ab5a57803;57a5ab109;b57b7a918813;a21a17715;0381721577a2;95797292027a;7257a2529382928;2b5253357;802825857b52;91053b57332b;928912827b52725;153357;078017157;930953573;978579;54858bb8a;54050a5aba03;0918b48abb54;b4ab54a43914341;21525828a485;0a403a4a521a5a1;05209525a485a58;95423a;2b5325354348;52b542402;32b3b5358485091;52b542129924;854835315;054150;854835950053;954;47a4a99ab;03847997a9ab;1ab14a1047a4;34138414b7a4b4a;47a94a9a2921;94797a9a121a038;a47a24204;a47a24843342;2b9297273794;97b947b72807270;3b732b7b410b4b0;12b847;419471731;419471018817;430734;478;98bb8a;3903a9ab9;0b108b8ab;3b1ab3;1a219a98a;3903a919229a;0a28a0;3a2;2832b8b98;92b029;2832b808118b;12b;183981;019;083;';
@@ -138,11 +134,6 @@ const TRI = TRI_EDGES.split(';').map((c) => Array.from(c, (ch) => { const m = ED
 export const MC_TRI = TRI, MC_RSQRT = RSQRT;
 const _f1 = new Float32Array(1), _i1 = new Int32Array(_f1.buffer), _u1 = new Uint32Array(_f1.buffer);
 /** 1/sqrt(x) estimate: exponent halved by integer arithmetic, mantissa from a 128-entry table, then one Newton step (done by the caller). */
-function rsqrtApprox(bits) {
-  const idx = (bits >>> 17) & 0x7f, e = bits & 0x7f800000;
-  _u1[0] = ((((0xbe000000 - e) >>> 1) & 0x7f800000) | (RSQRT[idx] << 15)) >>> 0;
-  return _f1[0];
-}
 
 export class MarchingCubes {
   /** bbox = [xmin,ymin,zmin,xmax,ymax,zmax] of the object (obj+0xbc..0xd0). */
@@ -261,7 +252,9 @@ FX.register('marchingcubes', {
   init(params, ev, ctx) {
     const p = words(params);                                  // "scene object volume flag threshold-expression"
     const obj = sceneObject(ctx, p[0], p[1]), vol = findVolume(ctx, p[2], 'MarchingCubes');
-    return { obj, vol, mc: new MarchingCubes(objBBox(obj)), flag: +p[3], thr: ctx.expr(p[4]) };
+    const mc = new MarchingCubes(objBBox(obj)), none = new Float32Array(0);
+    obj.setMesh(none, new Uint32Array(0), none, none);         // nothing to draw until the first run
+    return { obj, vol, mc, flag: +p[3], thr: ctx.expr(p[4]) };
   },
   run(st, ev) {
     st.mc.run(st.vol, st.thr(ev.local));
@@ -317,7 +310,7 @@ function rampPalette(c) {
   }
   return pal;
 }
-const _pp = { x: 0, y: 0, z: 0, ok: true }, _sp = new Float64Array(3);
+const _m = new Float32Array(12);
 FX.register('volumesprites', {
   // params: scene object volume.  One sprite for every voxel of the volume with value*35 >= 1, drawn through the camera of the scene.
   init(params, ev, ctx) {
@@ -327,28 +320,23 @@ FX.register('volumesprites', {
     // flare effects leave pointing at the last light material: "f2.omni01" in the original at t=237 s (read with re/golden.py, hook at 0x192f8).
     // Its texture is flare2 (128x128 stored with a stride of 256, like flares.js) and its colour (0.38, 0.553, 0.494).
     // The blitter takes the texture size from [mat+0x54]+0x18/0x1c = 128.0, so one sprite maps 128 texels.
-    const fim = ctx.assets.image('flare2.unr'), tex = new Uint8Array(65536);
-    for (let y = 0; y < fim.h; y++) for (let x = 0; x < fim.w; x++) tex[y * 256 + x] = fim.rgb[y * fim.w + x] & 0xff;
-    const colour = [0.38, 0.553, 0.494];
-    return { obj, vol, min: bb.slice(0, 3), step, tex, pal: rampPalette(colour), scene: p[0], pos: new Float32Array(3) };
+    const tex = flareTexture(ctx, 'f2.omni01').data;
+    const colour = [97 / 255, 141 / 255, 126 / 255];
+    return { obj, vol, min: bb.slice(0, 3), step, tex, pal: rampPalette(colour), scene: p[0] };
   },
   run(st, ev, ctx) {
-    const out = ev.outputs[0], W = out.w, H = out.h, v = st.vol, P = st.pos;
+    const out = ev.outputs[0], W = out.w, H = out.h, v = st.vol, { min, step } = st, scene = S3D.getScene(ctx, st.scene), { zoom, zoomY } = scene.camera;
+    const [a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3] = S3D.objectToCamera(scene, st.obj, _m);
     for (let z = 0; z < N; z++) for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
       let a = f32(v[x + 16 * y + 256 * z] * 35);
       if (a < 1) continue;
       if (a > 120) a = 120;
-      P[0] = x * st.step[0] + st.min[0]; P[1] = y * st.step[1] + st.min[1]; P[2] = z * st.step[2] + st.min[2];
-      if (!projectVolumePoint(ctx, st, P, _pp) || !_pp.ok) continue;      // behind the near plane (flag 0x10)
-      const size = f32(a * (150 / _pp.z));                                 // 150/z * (value*35)
+      const px = f32(x * step[0] + min[0]), py = f32(y * step[1] + min[1]), pz = f32(z * step[2] + min[2]);
+      const cz = f32(c1 * py + c0 * px + c2 * pz + c3); if (cz < 0.5) continue;      // behind the near plane (flag 0x10)
+      const cx = f32(a1 * py + a0 * px + a2 * pz + a3), cy = f32(b1 * py + b0 * px + b2 * pz + b3);
+      const size = f32(a * (150 / cz));                                            // 0x192b0
       if (size < 3.5) continue;
-      blitSprite(out.data, W, H, st.tex, st.pal, _pp.x, _pp.y, size, 128, 128);
+      blitSprite(out.data, W, H, st.tex, st.pal, f32(cx * zoom / cz + W * 0.5), f32(cy * zoomY / cz + H * 0.5), size, 128, 128);
     }
   },
 });
-// camera: scene3d's projectPoint (object-space point -> screen + view depth). ponytail: crude fallback when scene3d.js is absent
-// (fixed camera looking down +z at 400 units), only good enough to see the sprites.
-function projectVolumePoint(ctx, st, P, out) {
-  if (S3D && S3D.projectPoint) { const r = S3D.projectPoint(ctx, S3D.getScene(ctx, st.scene), P, _sp); out.x = _sp[0]; out.y = _sp[1]; out.z = _sp[2]; out.ok = r; return r; }   // projectPoint fills an array [x, y, z]
-  out.z = 400 + P[2]; out.x = 160 + P[0] * 300 / out.z; out.y = 100 - P[1] * 300 / out.z; out.ok = out.z > 1; return out.ok;
-}

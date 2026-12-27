@@ -37,3 +37,7 @@ export function evalKeys(keys, t, out, lastFrame) {
   }
   return out;
 }
+
+/** 3D Studio scenes: the original puts one more key behind the last one, with the same value, at frame 65534 (0x25578 makes its tangents like any other's),
+ *  so a track does not stop at its last key but drifts on a little. */
+export function withEndKey(keys) { return keys.length > 1 ? [...keys, { ...keys[keys.length - 1], frame: 65534, tension: 0, continuity: 0, bias: 0, linear: false }] : keys; }

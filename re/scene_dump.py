@@ -46,7 +46,7 @@ def scene_mid():         # 0x2b3df: objects processed
     for i in range(no):
         r=rd(os_+i*0x36c,0x36c); fp,nf=struct.unpack_from('<II',r,0x18); F=rd(fp,nf*0x3c); vs=set()
         for j in range(nf): vs.update(struct.unpack_from('<III',F,j*0x3c+0x30))
-        mats={m:rd(m,0x100)+b''.join(rd(u32(m+q),n) if u32(m+q)>0x1000000 else bytes(n) for q,n in ((0x10,65536),(0x28,256),(0x2c,1024))) for m in {struct.unpack_from('<I',F,j*0x3c)[0] for j in range(nf)}}
+        mats={m:rd(m,0x100)+b''.join(rd(u32(m+q),n) if u32(m+q)>0x1000000 else bytes(n) for q,n in ((0x10,262144),(0x28,256),(0x2c,1024))) for m in {struct.unpack_from('<I',F,j*0x3c)[0] for j in range(nf)}}
         o.append((r,fp,F,{v:rd(v,0x60) for v in vs},mats))
     c['calls'].append(('objs',o,rd(B+0xcec60,0xc0)))
 def buf16():             # 0x2bc31: all polygons drawn

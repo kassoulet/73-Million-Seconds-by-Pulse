@@ -1,5 +1,5 @@
 """What every event (effect) of the original leaves in its output buffer, for given pictures: the reference for tools/cmp-events.mjs.
-usage: python3 event_dump.py OUT K[,K..]     env WARM=n: draw the n pictures before each K too (for effects that keep something), default 3
+usage: python3 event_dump.py OUT K[,K..]     env RAND=c,state: rand() stands at `state` when picture c begins to draw from it (after a leap over the particles); WARM=n: draw the n pictures before each K too (for effects that keep something), default 3
 Hooks the event loop (0x4eff = call [event+0x24], 0x4f02 = after it).  Writes OUT.<k>.json (events in order: name, buffer, its order) and
 OUT.<k>.bin (the output buffers one after the other)."""
 import sys,os,struct,math,re,json
@@ -7,6 +7,7 @@ R=os.path.dirname(os.path.abspath(__file__)); src=open(R+'/golden_rate.py').read
 OUT=os.path.abspath(sys.argv[1]); KS=sorted(int(x) for x in sys.argv[2].split(',')); WARM=int(os.environ.get('WARM','3'))
 __file__=R+'/golden_rate.py'; sys.argv=['x',os.path.dirname(OUT),'70.0863']; exec(src)
 FIRE=sorted({math.ceil(TIMES[int(m[1])][int(m[2])]*rate-1e-6) for m in re.finditer(r'^\s*(\d+)\s+(\d+)\s+\S',open(H+'/../docs/assets/script.unr',encoding='latin1').read(),re.M)})
+FIRE=sorted({x-d for x in FIRE for d in (0,1)})       # also the picture before: an event's last run is right before its deletion (echo6 and echo4 share the texture scroll 0xc8a2c)
 K=[-1]; now=[None]; ev=[0]; todo=list(KS); rd=lambda a,n: bytes(mu.mem_read(a,n)); u32=lambda a: struct.unpack('<I',rd(a,4))[0]
 def start():
     k=K[0]; lead=(todo[0]-WARM) if todo else k
@@ -25,6 +26,11 @@ def present():
     if now[0] is not None: now[0][1].close(); json.dump(now[0][0],open('%s.%d.json'%(OUT,K[0]),'w')); todo.pop(0)
     if not todo: mu.emu_stop()
 for a,fn in ((0x364,start),(0x4eff,before),(0x4f02,after),(0x749d,present)): mu.hook_add(UC_HOOK_CODE,lambda uc,x,y,_,fn=fn:fn(),begin=B+a,end=B+a)
+if os.environ.get('RAND'):
+    at=[int(x) for x in os.environ['RAND'].split(',')]
+    def rand():
+        if at and K[0]>=at[0]: mu.mem_write(E.ireg('EAX'),struct.pack('<I',at[1])); at.clear()
+    mu.hook_add(UC_HOOK_CODE,lambda uc,x,y,_:rand(),begin=B+0x51542,end=B+0x51542)
 E.w('ESP',st['regs']['ESP'])
 try: mu.emu_start(B+0x7318,0)
 except Exception as e: print('ERR',e,hex(E.ireg('EIP')))

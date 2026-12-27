@@ -361,8 +361,14 @@ every frame.</p>
 and the port copies the original's solution: every <code>rand()</code>
 in the demo (particles, texture blobs, parasite bands) is the Watcom CRT
 LCG (<code>seed*0x41C64E6D + 12345</code>, bits 16..30) never seeded, so
-each run produces the same sequence; the port regenerates it from the
-same seed.</p>
+each run produces the same sequence. The whole demo shares one stream,
+and the port draws from it in the same order
+(<code>docs/js/rand.js</code>): 2 values at the start, 48 per
+<code>parasite</code>, 400 per particle emitter plus 5 per reborn
+particle, 5000 for each blob texture of <code>echo6</code> and
+<code>echo4</code>. Because particles are reborn picture by picture, the
+texture of <code>echo4</code>, a minute later, depends on the picture
+rate at which the smoke scene was shown.</p>
 <h2 id="2-the-2d-buffer-effects">2. The 2D buffer effects</h2>
 <p>All of these are <strong>byte exact</strong> against the original
 according to the per-effect notes (random buffers or frames of the real
@@ -434,10 +440,10 @@ converts 8 to 32 bit from a raw VGA DAC dump of 6 bit components with
 and white never reaches 255. <code>colordistort</code> is
 <code>out = m2.bin[in]</code> on bytes. <code>fillbuffer</code> is a
 memset to 0 (its parameter is parsed and ignored). <code>blit</code>
-between equal depths is a memcpy; <strong>the cross-depth conversion
-goes through the original's video library, which the emulator cannot
-run, so the rule used by the port (grey ramp / luma) is an assumption
-and unverified.</strong></p>
+between equal depths is a memcpy; from 32 to 8 bit it gives
+<code>(r&gt;&gt;2) + (g&gt;&gt;1) + (b&gt;&gt;2)</code>, each part cut
+off on its own (found by comparing buffers, 0 of 64000 pixels differ in
+each of the 3 pictures compared; the converter itself was not read).</p>
 <h2 id="3-the-3d-scenes-scene-effect">3. The 3D scenes
 (<code>scene</code> effect)</h2>
 <p>The demo has its own 3D engine, with formats made by the group's
@@ -635,8 +641,10 @@ id="parasite---wobbling-texture-bands-exact-3-frames-0-of-64000-pixels">parasite
 - wobbling texture bands (exact: 3 frames, 0 of 64000 pixels)</h3>
 <p>Each scanline is cut into 16 bands whose left edges follow
 <code>X[j] = trunc(40*sin(y*K1[j] + e*K2[j]) * sin(0.01*y + e*K4[j]) + 40*j)</code>,
-<code>e = 0.01*time</code>, K's drawn once from the unseeded
-<code>rand()</code>. Bands are painted right to left with a one-pixel
+<code>e = 0.01*time</code>, K's drawn from the unseeded
+<code>rand()</code> at every start of a <code>parasite</code> into
+tables that all of them share: when the second one starts, the bands of
+the first one jump too. Bands are painted right to left with a one-pixel
 strip of <code>som.png</code> stretched to the band width, row
 <code>(37*j + y + 40*e) &amp; 255</code>. Colour comes from a 256x256
 table of 32 bit colours: palette entry times
@@ -737,12 +745,17 @@ voxel with <code>35*value &gt;= 1</code> (clamped to 120), the voxel
 position inside the bounding box of <code>box01</code> is transformed
 with the scene camera and drawn as a square of
 <code>35*value*150/z</code> pixels (skipped under 3.5), additively, with
-a palette ramp <code>pal[i] = i/160 * colour * 256</code>. <strong>Quirk
-reproduced:</strong> the texture and the colour are not taken from the
-scene but from a global "current material" the flare effects left behind
-(measured at t = 237 s: <code>f2.omni01</code>, texture
-<code>flare2</code>, colour (0.38, 0.553, 0.494), hence teal star
-sprites). The projection relies on <code>scene3d.js</code>.</p>
+a palette ramp <code>pal[i] = i/160 * colour * 256</code>. The texture
+and the colour are those of the scene's own light <code>f2.Omni01</code>
+(<code>flare2</code>, colour 97 141 126, hence teal star sprites). The
+field lies in the object's own axes: <code>box01</code> was modelled
+standing on its base and then turned by 90 degrees.</p>
+<p><strong>Quirk reproduced:</strong> the box has a single rotation key.
+The original puts an end key at frame 65534 behind it, holding a
+rotation that nobody set, and interpolates towards that. So the cloud of
+sprites turns very slowly, 0.8 degrees in 19 s. The two end rotations
+(<code>box2.exp</code>, <code>box3.exp</code>) were read from
+memory.</p>
 <h2 id="6-what-is-exact-what-is-not-summary">6. What is exact, what is
 not (summary)</h2>
 <table>
@@ -764,8 +777,9 @@ lowpass 32 bit</td>
 right-most columns differ</td>
 </tr>
 <tr>
-<td>blit between different depths</td>
-<td>assumed rule, not verified</td>
+<td>blit 32 to 8 bit</td>
+<td>exact on 3 pictures (rule fitted, not read in the code); 8 to 32 bit
+exact on 4</td>
 </tr>
 <tr>
 <td>radialblur, echo, echo4, echo6, reebok, parasite, playrgbani</td>
@@ -792,7 +806,8 @@ exact</td>
 <tr>
 <td>32 bit scenes <code>aziz2</code>, <code>vol</code></td>
 <td>0 to 36 of 64000 pixels differ in the 6 pictures compared;
-<code>obj1</code> and <code>box3</code> further off (README)</td>
+<code>obj1</code> 4 and <code>box3</code> 1 pixel in the one picture
+compared of each</td>
 </tr>
 </tbody>
 </table>

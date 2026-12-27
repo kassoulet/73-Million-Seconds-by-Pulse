@@ -7,8 +7,8 @@ export function loadEngine() {
   const assets = {
     text: (n) => fs.readFileSync(A + n, 'utf8'),
     bin: (n) => (fs.existsSync(A + n) ? new Uint8Array(fs.readFileSync(A + n)) : undefined),
-    image(n) { // n like 'sleep.tga' -> sleep.png ; jpg stays jpg
-      const f = n.replace(/\.tga$/i, '.png').replace(/\.unr$/i, '.png').toLowerCase();
+    image(n) { // n like 'sleep.tga' -> sleep.png 
+      const f = n.toLowerCase().replace(/\.(tga|unr|jpg)$/, '.png');
       if (!meta[f]) throw new Error('no image ' + n);
       const b = fs.readFileSync(R + f + '.rgb32'); return { w: meta[f][0], h: meta[f][1], rgb: new Uint32Array(b.buffer, b.byteOffset, b.length >> 2).slice() };
     },

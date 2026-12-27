@@ -63,3 +63,19 @@ Pipeline: 0xe3c7 -> 0x4fa0 (time, tracks) -> 0x2b21f (render): objects 0x5852a, 
 * All three v equal: one or more v get -1 depending on which u are equal (0x27c63), and that stays in the corner.
 * Buffers of 8 bit: the draw loop has no case for them (0x2bbdb), nothing is drawn.
 `tools/raster-ref.json`: triangles of the demo with a checksum of the original filler's result (0x612fc, 0x6f75c called through `harness.py`).
+
+## Random numbers, volumes, pictures (2026-12-27)
+`event_dump.py` + `../tools/cmp-events.mjs` compare every event of a picture on its own (the port's buffer is replaced by the original's after each event), so an error is pinned to one effect.
+* **deleteEvent** removes every event of that name (loop 0x4688-0x46e4): the script has two particle emitters called naz5, the port kept one.
+* **rand()** (0x5153c) is one stream, state 1 at the start; `rand_trace.py` lists all callers of the demo: 0x387f1 (2 values at the start), 0x193e1 parasite (48 at pictures 5560 and 5593, into shared tables), 0x1ae51 / 0x1afbc particles
+  (2000 at 6182, then 5 per rebirth, 11085 up to 7424), 0x8b538 blob textures (5000 after 13188 at picture 9445, 5000 after 18188 at 11598). The port draws the same counts at the same pictures (compared: both textures' positions in the stream).
+  A reference run that leaps over pictures 6182-7424 gets other textures for echo6 and echo4: `golden_rate.py` now draws all of them.
+* **JPEG**: the original's decoder differs from today's by up to 7 levels (tlo, tlo2) and 13 (envb): the PNGs now in `docs/assets` are its output, read from memory (`jpeg_dump.py`; envb.png from `scene_dump.py`, material +0x10). A JPEG texture stays in 32 bit, a palette one is cut to 6 bits per channel.
+* **Flare textures**: the bytes of flare1/flare2 are palette indices and used as they are; the PNGs had lost them to the 6 bit palette. Now `flare1.idx`, `flare2.idx`.
+* **Box scenes** (UEXP): corners are kept in the object's own axes (node matrix taken out), the volumes too (0x18de0: origin and step from the box at +0xbc). Vertical focal length = horizontal * (200/320) * (4/3) (camera +0x20, +0x24).
+  Rotation (0x24c88): one key in the file plus an end key at frame 65534 with q = (0.76154 -0.64812 0 0.64812) in box2 and (0.69541 0.71861 0 -0.71861) in box3, read from memory, origin unknown; squad with an end tangent of zero, not normalised (0x23c50, 0x2e4bc).
+* **displace247** (0x14c00, 0x14ee4): centre and distances in float32; normals rebuilt with the table 1/sqrt (0x5313e), so they are up to 1 % too long or short. Three corners of 3352 still differ by up to 0.004.
+* **Camera of the UEXP scenes**: position and target tracks also get an end key at frame 65534 with the value of the last one, so they drift on after it (box3 at picture 8367: 0.05 units). Camera matrix then within 3e-8 of the original's (2e-3 before).
+* **marchingcubes** empties its object at init: until the first run nothing is drawn (picture 7427). The box around the object (+0xbc) stays that of the file.
+* **Reference runs that leap over pictures** are not the uninterrupted demo for what is summed up per run: echo6 and echo4 share a texture scroll (0xc8a2c) that stops at echo6's last run, and a leap ends up to 34 pictures before the deletion. `golden_rate.py` and `event_dump.py`
+  now also draw the picture before every script group. Windows 24.0 and 25.0 had been compared with such a wrong reference (mean errors 8.3 and 17.5).

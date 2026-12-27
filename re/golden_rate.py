@@ -29,10 +29,11 @@ for a in sys.argv[3:]:
     W.append((max(0,int((TIMES[int(o)][int(r)] if s[0]=='r' else float(s))*rate)-1),int(c),s))
 W.sort(); step=lead=int(rate/2)
 FIRE=sorted({math.ceil(TIMES[int(m[1])][int(m[2])]*rate-1e-6) for m in re.finditer(r'^\s*(\d+)\s+(\d+)\s+\S',open(H+'/../docs/assets/script.unr',encoding='latin1').read(),re.M)})
+FIRE=sorted({x-d for x in FIRE for d in (0,1)})       # also the picture before: an event's last run is right before its deletion (echo6 and echo4 share the texture scroll 0xc8a2c)
 K=[-1]; f=[None]; n=[0]
 def start():
     k=K[0]
-    if k<0 or not W or k>=W[0][0]-lead: K[0]+=1
+    if k<0 or not W or k>=W[0][0]-lead or 6180<=k<7425: K[0]+=1       # 6182-7424: the flare particles draw random numbers at every picture, echo4 and echo6 use what follows
     else: K[0]=min([k+step,max(k+1,W[0][0]-lead)]+[x for x in FIRE if x>k][:1])
     setclock(K[0]/rate)
 def present():
