@@ -51,11 +51,17 @@ export function triTex32(dst, W, tex, keep, p, a, b, c) {
   // all three v equal: moved apart by 1, in the corner itself, so the next triangles see it too (0x27c63 - 0x27cdf)
   { const wrap = (t) => (t >= 255 ? f32(t - 255) : t), va = wrap(V[a]), vb = wrap(V[b]), vc = wrap(V[c]);
     if (va === vb && va === vc) { const ua = wrap(U[a]), ub = wrap(U[b]), uc = wrap(U[c]); if (ua === ub) V[c] -= 1; if (ua === uc) V[b] -= 1; if (uc === ub) V[a] -= 1; } }
-  // u and v per pixel to the right and per row down, from the plane through the three corners (0x6f78f - 0x6f9b1; b and c trade places if a-b is flat)
-  let q = b, r = c; if (Math.abs(f32(by - ay)) < FLAT) { q = c; r = b; if (f32(cy - ay) === 0) return; }
-  const ua = U[a], va = V[a], down = 1 / (p.sy[q] - ay), kx = (p.sx[q] - ax) * down, ku = (U[q] - ua) * down, kv = (V[q] - va) * down;
-  const ry = p.sy[r] - ay, den = p.sx[r] - ax - ry * kx; if (f32(den) === 0) return;
-  const ux = (U[r] - ua - ry * ku) / den, vx = (V[r] - va - ry * kv) / den, uy = ku - kx * ux, vy = kv - kx * vx, du = fix(ux) | 0, dv = fix(vx) | 0;
+  // u and v per pixel to the right and per row down, from the plane through the three corners: solved over the height of a-b (0x6f7ca), or over its width if a-b is flat (0x6f9b6)
+  const ua = U[a], va = V[a], ru = U[c], rv = V[c]; let ux, uy, vx, vy;
+  if (Math.abs(f32(by - ay)) >= FLAT) {
+    const one = 1 / (by - ay), kx = (bx - ax) * one, ku = (U[b] - ua) * one, kv = (V[b] - va) * one, h = cy - ay, den = cx - ax - h * kx; if (f32(den) === 0) return;
+    const inv = 1 / den; ux = (ru - (h * ku + ua)) * inv; vx = (rv - (h * kv + va)) * inv; uy = ku - kx * ux; vy = kv - kx * vx;
+  } else {
+    if (f32(bx - ax) === 0) return;
+    const one = 1 / (bx - ax), ky = (by - ay) * one, ku = (U[b] - ua) * one, kv = (V[b] - va) * one, w = cx - ax, den = cy - ay - w * ky; if (f32(den) === 0) return;
+    const inv = 1 / den; uy = (ru - (w * ku + ua)) * inv; vy = (rv - (w * kv + va)) * inv; ux = ku - ky * uy; vx = kv - ky * vy;
+  }
+  const du = fix(ux) | 0, dv = fix(vx) | 0;
   edges(ax, ay, bx, by, cx, cy);
   const top = E.order & 3, mid = (E.order >> 2) & 3, it = top === 0 ? a : top === 1 ? b : c, im = mid === 0 ? a : mid === 1 ? b : c;
   let y = E.y0, d = y - E.ay, xa = E.topA * d + E.ax, xb = reg(E.topB * d + E.ax);

@@ -4,17 +4,17 @@ import { rsqrt } from './3d/rsqrt.js';
 import { FX } from '../core.js';
 import { Hooks } from '../engine.js';
 import { parseLWE, parseLWV, parseEXP } from './3d/formats.js';
-import { evalKeys, withEndKey } from './3d/anim.js';
-import { hpbToMatrix, hpbToObjectMatrix } from './3d/math3d.js';
+import { lightwaveKeys, SplineTrack } from './3d/anim.js';
+import { mat4, multiply, invert, apply, lightwaveMatrix, lookAt } from './3d/matrix.js';
 import { triTex32, triDelta16 } from './3d/raster.js';
 import { Corners, clip, cutTriangle, polygon, tri, NEAR } from './3d/polygon.js';
 
-const IDENT = () => { const m = new Float64Array(16); m[0] = m[5] = m[10] = m[15] = 1; return m; };
+const f32 = Math.fround, FLIP = mat4(); FLIP[5] = -1;          // screen y points down (0x26c6c)
 
-/** A named object of a scene. `world` = column-major 4x4 (object -> world) valid after Scene3D.evaluate(). */
+/** A named object of a scene. `world` = 4x4 for row vectors (object -> world), `inverse` its inverse (object +0x280, +0x2c0) valid after Scene3D.evaluate(). */
 export class SceneObject {
   constructor(name, kind) {
-    this.name = name; this.kind = kind; this.world = IDENT(); this.visible = true;
+    this.name = name; this.kind = kind; this.world = mat4(); this.inverse = mat4(); this.visible = true;
     this.mesh = null;   // { positions Float32Array(3n), normals Float32Array(3n), uv Float32Array(2n) | null, indices Uint32Array(3t), tsurf Uint16Array(t), surfaces[] }
     this.bbox = null; this.meshVersion = 0; this.keys = null; this.base = null; this.smooth = true;
   }
@@ -32,10 +32,11 @@ export class SceneObject {
   getBBox() { return this.bbox; }
 }
 
+const _at = new Float32Array(3), _turn = mat4(), _back = mat4(), _step = mat4();
 export class Scene3D {
   constructor(file, kind) {
     this.file = file; this.kind = kind; this.objects = []; this.nulls = []; this.lights = []; this.duration = 1000; this.fps = 30;
-    this.camera = { pos: new Float64Array(3), R: new Float64Array(9), zoom: 359.37, roll: 0 }; // R: camera axes (columns) in world space: cam = R^T (p - pos)
+    this.camera = { eye: new Float32Array(3), view: mat4(), zoom: 359.37, roll: 0 };   // view: world -> camera (record +0x98); eye: record +0x78
     this.flag = ''; this.lwotr = 255; this.lwoshading = 4; this.time = 0; this.target = null;
     this._d = new Float64Array(6);
   }
@@ -47,35 +48,25 @@ export class Scene3D {
   /** Evaluate every animated entity at scene frame t (the `scene` effect passes (seconds*speed+offset)). */
   evaluate(t) {
     this.time = t; const d = this._d;
-    const key = (keys, n) => { evalKeys(keys, t, d.subarray(0, n), keys[keys.length - 1].frame); return d; };
+    const c = this.camera;
     if (this.kind === 'lwe') {
-      for (const o of this.objects.concat(this.nulls)) {
-        key(o.keys, 6); const W = o.world; const R = o._R || (o._R = new Float64Array(9)); hpbToObjectMatrix(d[3], d[4], d[5], R);
-        W[0] = R[0]; W[1] = R[3]; W[2] = R[6]; W[3] = 0; W[4] = R[1]; W[5] = R[4]; W[6] = R[7]; W[7] = 0; W[8] = R[2]; W[9] = R[5]; W[10] = R[8]; W[11] = 0; W[12] = d[0]; W[13] = d[1]; W[14] = d[2]; W[15] = 1;
-        o.pos = [d[0], d[1], d[2]];
+      for (const o of this.objects.concat(this.nulls)) {     // 0x268b8
+        lightwaveKeys(o.keys, t, d); lightwaveMatrix(d, -1, d[0], d[1], d[2], o.world); invert(o.world, o.inverse);
       }
-      for (const l of this.lights) { key(l.keys, 6); l.pos[0] = d[0]; l.pos[1] = d[1]; l.pos[2] = d[2]; }
-      const c = this.camera, ck = this.camsrc.keys; key(ck, 6);
-      c.pos[0] = d[0]; c.pos[1] = d[1]; c.pos[2] = d[2]; hpbToMatrix(d[3], d[4], d[5], c.R);
-      c.R[1] = -c.R[1]; c.R[4] = -c.R[4]; c.R[7] = -c.R[7]; // screen y points down
+      for (const l of this.lights) { lightwaveKeys(l.keys, t, d); for (let k = 0; k < 3; k++) l.pos[k] = f32(d[k]); }
+      lightwaveKeys(this.camsrc.keys, t, d); lightwaveMatrix(d, 1, 0, 0, 0, _turn);       // 0x26b08
+      _back[12] = -d[0]; _back[13] = -d[1]; _back[14] = -d[2]; multiply(multiply(_back, _turn, _step), FLIP, c.view);
+      for (let k = 0; k < 3; k++) c.eye[k] = -d[k];           // with the signs turned round, and the visibility test uses it as it is: faces are dropped as seen from the opposite point
     } else {
-      for (const o of this.objects) { if (o.turn) turnObject(o, t); if (o.keys && o.keys.length) { key(o.keys, 3); o.world.set([d[0], d[1], d[2]], 12); o.pos = [d[0], d[1], d[2]]; } }
-      for (const l of this.lights) { key(l.keys, 3); l.pos[0] = d[0]; l.pos[1] = d[1]; l.pos[2] = d[2]; }
-      const cs = this.camsrc, c = this.camera; const e = new Float64Array(3), g = new Float64Array(3);
-      evalKeys(cs.pos, t, e, cs.pos[cs.pos.length - 1].frame); evalKeys(cs.target, t, g, cs.target[cs.target.length - 1].frame);
-      c.pos[0] = e[0]; c.pos[1] = e[1]; c.pos[2] = e[2];
-      let fx = g[0] - e[0], fy = g[1] - e[1], fz = g[2] - e[2]; const fl = Math.hypot(fx, fy, fz) || 1; fx /= fl; fy /= fl; fz /= fl;
-      // 3ds max is Z up: right = forward x up, down = forward x right
-      let rx = fy * 1 - fz * 0, ry = fz * 0 - fx * 1, rz = 0; const rl = Math.hypot(rx, ry, rz) || 1; rx /= rl; ry /= rl; rz /= rl;
-      const dx = fy * rz - fz * ry, dy = fz * rx - fx * rz, dz = fx * ry - fy * rx;
-      const R = c.R; R[0] = rx; R[3] = ry; R[6] = rz; R[1] = dx; R[4] = dy; R[7] = dz; R[2] = fx; R[5] = fy; R[8] = fz;
+      for (const o of this.objects) { if (o.turn) turnObject(o, t); if (o.track) { o.track.at(t, _at, false); o.world.set(_at, 12); } invert(o.world, o.inverse); }
+      for (const l of this.lights) { l.track.at(t, _at, false); for (let k = 0; k < 3; k++) l.pos[k] = _at[k]; }
+      const cs = this.camsrc; cs.eye.at(t, c.eye, true); cs.target.at(t, _at, true); lookAt(c.eye, _at, c.view);
       const fov = cs.fov.length ? cs.fov[0].value : 0.8; c.fov = fov; c.zoom = Math.fround(this.width * 0.5 / Math.tan(fov * 0.5)); c.zoomY = Math.fround(c.zoom * (this.height / this.width) * (4 / 3));     // camera +0x20, +0x24: the pixels of 320x200 are not square
     }
   }
-  /** World point -> camera space [x,y,z] into out (Float64Array(3)) */
+  /** World point -> camera space [x,y,z] into out */
   toCamera(p, out) {
-    const c = this.camera, R = c.R, x = p[0] - c.pos[0], y = p[1] - c.pos[1], z = p[2] - c.pos[2];
-    out[0] = R[0] * x + R[3] * y + R[6] * z; out[1] = R[1] * x + R[4] * y + R[7] * z; out[2] = R[2] * x + R[5] * y + R[8] * z; return out;
+    const v = this.camera.view; for (let k = 0; k < 3; k++) out[k] = apply(v, p[0], p[1], p[2], k); return out;
   }
 }
 
@@ -98,15 +89,10 @@ export function getScene(ctx, name) {
 
 // ------------------------------------------------------------------------------------------------ mesh helpers
 function bboxOf(P) { const b = [1e30, 1e30, 1e30, -1e30, -1e30, -1e30]; for (let i = 0; i < P.length; i += 3) for (let k = 0; k < 3; k++) { if (P[i + k] < b[k]) b[k] = P[i + k]; if (P[i + k] > b[3 + k]) b[3 + k] = P[i + k]; } return b; }
-function computeNormals(P, I) {  // smooth: sum of unit face normals per vertex, normalised (as 0x5dbb0 does)
-  const N = new Float32Array(P.length);
-  for (let t = 0; t < I.length; t += 3) {
-    const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
-    const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
-    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
-    for (const v of [a, b, c]) { N[v] += nx; N[v + 1] += ny; N[v + 2] += nz; }
-  }
-  for (let i = 0; i < N.length; i += 3) { const l = Math.hypot(N[i], N[i + 1], N[i + 2]) || 1; N[i] /= l; N[i + 1] /= l; N[i + 2] /= l; }
+function computeNormals(P, I) {  // smooth: sum of the unit face normals per corner, brought to length 1 (0x5dbb0)
+  const N = new Float32Array(P.length), F = faceNormals(P, I);
+  for (let t = 0; t < I.length; t++) { const v = I[t] * 3, f = t - t % 3; N[v] += F[f]; N[v + 1] += F[f + 1]; N[v + 2] += F[f + 2]; }
+  for (let i = 0; i < N.length; i += 3) { const l = Math.sqrt(N[i] * N[i] + N[i + 1] * N[i + 1] + N[i + 2] * N[i + 2]), k = 1 / l; if (l > 0) { N[i] *= k; N[i + 1] *= k; N[i + 2] *= k; } }
   return N;
 }
 /** unit normals of the faces, for the visibility test */
@@ -115,7 +101,7 @@ function faceNormals(P, I) {
   for (let t = 0; t < I.length; t += 3) {
     const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
     const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
-    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1e-6);
     F[t] = nx * l; F[t + 1] = ny * l; F[t + 2] = nz * l;
   }
   return F;
@@ -143,15 +129,15 @@ const LAST_FRAME = 65534, END_TURN = { 'box2.exp': [0.7615388631820679, -0.64811
 function turnObject(o, frame) {
   const t = Math.fround(frame / LAST_FRAME), start = o.turn.from, W = o.world;
   const [w, x, y, z] = slerp(slerp(start, o.turn.to, t), slerp(start, NO_TURN, t), 2 * t * (1 - t));                       // squad with an end tangent of zero
-  W[0] = 1 - 2 * (y * y + z * z); W[1] = 2 * (x * y - w * z); W[2] = 2 * (x * z + w * y);                                 // 0x2e4bc
-  W[4] = 2 * (x * y + w * z); W[5] = 1 - 2 * (x * x + z * z); W[6] = 2 * (y * z - w * x);
-  W[8] = 2 * (x * z - w * y); W[9] = 2 * (y * z + w * x); W[10] = 1 - 2 * (x * x + y * y);
+  const xx = f32(x * x) * 2, yy = f32(y * y) * 2, zz = f32(z * z) * 2; W[0] = 1 - yy - zz; W[1] = 2 * (x * y - w * z); W[2] = 2 * (x * z + w * y);                                 // 0x2e4bc
+  W[4] = 2 * (x * y + w * z); W[5] = 1 - xx - zz; W[6] = 2 * (y * z - w * x);
+  W[8] = 2 * (x * z - w * y); W[9] = 2 * (y * z + w * x); W[10] = 1 - xx - yy;
 }
 
 /** 3D Studio files hold the corners in world space; the original turns them back into the object's own axes (they are also the axes of the volumes). */
-function ownSpace(P, tm) {
-  const out = new Float32Array(P.length);
-  for (let i = 0; i < P.length; i += 3) for (let k = 0; k < 3; k++) out[i + k] = (P[i] - tm[9]) * tm[k * 3] + (P[i + 1] - tm[10]) * tm[k * 3 + 1] + (P[i + 2] - tm[11]) * tm[k * 3 + 2];
+function ownSpace(P, world) {                                                                                          // 0x1f802 - 0x1f971
+  const out = new Float32Array(P.length), m = invert(world, mat4());
+  for (let i = 0; i < P.length; i += 3) for (let k = 0; k < 3; k++) out[i + k] = P[i + 1] * m[4 + k] + P[i] * m[k] + P[i + 2] * m[8 + k] + m[12 + k];
   return out;
 }
 
@@ -174,15 +160,15 @@ export function loadScene(file, bufName, flag, ctx) {
       const so = new SceneObject(o.name, 'object');
       const n = o.positions.length / 3;
       const surfaces = mats.map((m) => ({ name: m.name, texture: m.texture, color: m.diffuse.map((x) => x * 255), opacity: m.opacity, mode: m.mode }));
-      const positions = ownSpace(o.positions, o.tm); for (let r = 0; r < 4; r++) for (let k = 0; k < 3; k++) so.world[r * 4 + k] = o.tm[r * 3 + k];
+      for (let r = 0; r < 4; r++) for (let k = 0; k < 3; k++) so.world[r * 4 + k] = o.tm[r * 3 + k];
+      const positions = ownSpace(o.positions, so.world);
       so.mesh = { positions, normals: computeNormals(positions, o.indices), uv: null, uvs: o.uvs, triUV: o.triUV, indices: o.indices, tsurf: o.tmat, surfaces };
-      so.bbox = bboxOf(positions); so.keys = o.pos.length ? o.pos.map((k) => ({ frame: k.frame, v: k.v, tension: k.tension, continuity: k.continuity, bias: 0, linear: k.linear })) : null;
+      so.bbox = bboxOf(positions); so.track = o.pos.length ? new SplineTrack(o.pos) : null;
       if (END_TURN[f] && o.rot.length) so.turn = { from: o.rot[0].q.slice(1, 5), to: END_TURN[f] };
       S.objects.push(so);
     }
-    for (const l of d.lights) S.lights.push({ name: l.name, color: l.color, pos: [0, 0, 0], keys: l.pos.map((k) => ({ frame: k.frame, v: k.v, tension: k.tension, continuity: k.continuity, bias: 0, linear: k.linear })) });
-    const c = d.cameras[0]; const kk = (a) => a.map((k) => ({ frame: k.frame, v: k.v, tension: k.tension, continuity: k.continuity, bias: 0, linear: k.linear }));
-    S.camsrc = { pos: withEndKey(kk(c.pos)), target: withEndKey(kk(c.target)), fov: c.fov, roll: c.roll };
+    for (const l of d.lights) S.lights.push({ name: l.name, color: l.color, pos: [0, 0, 0], track: new SplineTrack(l.pos) });
+    const c = d.cameras[0]; S.camsrc = { eye: new SplineTrack(c.pos), target: new SplineTrack(c.target), fov: c.fov, roll: c.roll };
   } else {
     const sd = surfaceDefaults(ctx); const d = parseLWE(u8); S = new Scene3D(f, 'lwe'); S.duration = d.duration;
     for (const o of d.objects) {
@@ -212,14 +198,14 @@ function getTex(ctx, name, bpp) {
 }
 
 /** What blending with weight `opacity` (0..255, `lwotr`) needs: the colours of the texture multiplied by it, and what stays of the picture for
- *  each channel value.  The palette has 6 bits per channel.  Both tables equal the original's in memory for weights 7 and 57. */
+ *  each channel value (0x22e6d - 0x23035).  The palette has 6 bits per channel. */
 const blendCache = new Map();
 function blendTables(ctx, name, opacity) {
   const key = name + '/' + opacity; let t = blendCache.get(key); if (t) return t;
-  const rgb = getTex(ctx, name, 32), tex = new Uint32Array(65536), keep = new Uint8Array(256), part = 1 - opacity * Math.fround(1 / 255);
-  const bits = /jpg$/i.test(name) ? 255 : 252, w = (c) => Math.floor((c & bits) * opacity / 255);      // the JPEG texture is kept in 32 bit, without a palette
+  const rgb = getTex(ctx, name, 32), tex = new Uint32Array(65536), keep = new Uint8Array(256), weight = f32(opacity * (1 / 255)), part = 1 - weight;
+  const bits = /jpg$/i.test(name) ? 255 : 252, w = (c) => Math.trunc((c & bits) * weight);      // the JPEG texture is kept in 32 bit, without a palette
   for (let i = 0; i < 65536; i++) { const c = rgb[i]; tex[i] = w(c >> 16 & 255) << 16 | w(c >> 8 & 255) << 8 | w(c & 255); }
-  for (let i = 0; i < 256; i++) keep[i] = Math.floor(i * part);
+  for (let i = 0; i < 256; i++) keep[i] = Math.trunc(i * part);
   blendCache.set(key, t = { tex, keep: opacity >= 255 ? null : keep }); return t;
 }
 
@@ -246,11 +232,8 @@ class FaceList {
 const _m = new Float32Array(12);
 /** Matrix from an object's own space to camera space, one row per camera axis (0x1286d0). */
 export function objectToCamera(scene, o, out) {
-  const cam = scene.camera, R = cam.R, W = o.world;
-  for (let k = 0; k < 3; k++) {
-    for (let i = 0; i < 3; i++) out[k * 4 + i] = R[k] * W[i * 4] + R[3 + k] * W[i * 4 + 1] + R[6 + k] * W[i * 4 + 2];
-    out[k * 4 + 3] = R[k] * (W[12] - cam.pos[0]) + R[3 + k] * (W[13] - cam.pos[1]) + R[6 + k] * (W[14] - cam.pos[2]);
-  }
+  const m = multiply(o.world, scene.camera.view, _step);
+  for (let k = 0; k < 3; k++) { out[k * 4] = m[k]; out[k * 4 + 1] = m[4 + k]; out[k * 4 + 2] = m[8 + k]; out[k * 4 + 3] = m[12 + k]; }
   return out;
 }
 /** Camera transform of an object's corners (0x5852a, 0x89078): positions, outside bits, screen positions, environment map coordinates. */
@@ -259,22 +242,20 @@ function transform(scene, o) {
   const c = o.corners && o.corners.count === n ? o.corners : (o.corners = new Corners(n)); c.view(scene.width, scene.height, cam.zoom, cam.zoomY); c.next = n;
   objectToCamera(scene, o, _m);
   const [a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3] = _m, ENV = 127;                                             // 0xbac84
+  const u0 = f32(a0 * ENV), u1 = f32(a1 * ENV), u2 = f32(a2 * ENV), v0 = f32(b0 * ENV), v1 = f32(b1 * ENV), v2 = f32(b2 * ENV);   // 0x89091 - 0x890f1
   for (let i = 0, p = 0; i < n; i++, p += 3) {
     const x = P[p], y = P[p + 1], z = P[p + 2], nx = N[p], ny = N[p + 1], nz = N[p + 2];
-    c.x[i] = a0 * x + a1 * y + a2 * z + a3; c.y[i] = b0 * x + b1 * y + b2 * z + b3; c.z[i] = c0 * x + c1 * y + c2 * z + c3; c.finish(i);
-    c.u[i] = (a0 * nx + a1 * ny + a2 * nz) * ENV + 128; c.v[i] = (b0 * nx + b1 * ny + b2 * nz) * ENV + 128;
+    c.x[i] = y * a1 + x * a0 + (z * a2 + a3); c.y[i] = y * b1 + x * b0 + (z * b2 + b3); c.z[i] = x * c0 + c3 + (y * c1 + z * c2); c.finish(i);   // the order of 0x89178 - 0x89203
+    c.u[i] = ny * u1 + nx * u0 + nz * u2 + 128; c.v[i] = ny * v1 + nx * v0 + nz * v2 + 128;
   }
   return c;
 }
 /** Which faces are drawn: those that show their front to the camera and are not all on the wrong side of one plane (0x890ff - 0x8938e). */
 function visibleFaces(scene, o, number, faces) {
-  const m = o.mesh, P = m.positions, F = m.faceNormals || (m.faceNormals = faceNormals(P, m.indices)), I = m.indices, c = o.corners, pos = scene.camera.pos, W = o.world;
-  // For LightWave scenes the camera record holds the position with all signs turned round, and this test uses it as it is (0x58556, record +0x78):
-  // the original drops and keeps faces as seen from the opposite point.
-  const q = scene.kind === 'lwe' ? -1 : 1, dx = q * pos[0] - W[12], dy = q * pos[1] - W[13], dz = q * pos[2] - W[14], f32 = Math.fround;                             // the camera in object space
-  const ex = f32(W[0] * dx + W[1] * dy + W[2] * dz), ey = f32(W[4] * dx + W[5] * dy + W[6] * dz), ez = f32(W[8] * dx + W[9] * dy + W[10] * dz);
+  const m = o.mesh, P = m.positions, F = m.faceNormals || (m.faceNormals = faceNormals(P, m.indices)), I = m.indices, c = o.corners, e = scene.camera.eye, V = o.inverse;
+  const ex = apply(V, e[0], e[1], e[2], 0), ey = apply(V, e[0], e[1], e[2], 1), ez = apply(V, e[0], e[1], e[2], 2);          // the camera in object space (0x58595)
   for (let t = 0; t < I.length; t += 3) {
-    const a = I[t], p = a * 3; if (!((P[p] - ex) * F[t] + (P[p + 1] - ey) * F[t + 1] + (P[p + 2] - ez) * F[t + 2] < 0)) continue;
+    const a = I[t], p = a * 3; if (!((P[p + 2] - ez) * F[t + 2] + ((P[p] - ex) * F[t] + (P[p + 1] - ey) * F[t + 1]) < 0)) continue;
     const b = I[t + 1], d = I[t + 2]; if (c.out[a] & c.out[b] & c.out[d]) continue;
     faces.add(number, t / 3, c.z[d] + c.z[b] + c.z[a]);
   }
@@ -331,15 +312,15 @@ FX.register('scene', {
   },
   run(st, ev, ctx) {
     const s = st.scene; const buf = ev.outputs[0] || ev.inputs[0]; if (!buf) return;
-    const t = this.skip(st, ev, ctx);
-    s.width = buf.w; s.height = buf.h; s.evaluate(Math.fround(t + st.offset));
+    this.skip(st, ev, ctx);
+    s.width = buf.w; s.height = buf.h; s.evaluate(s.now);
     if (!ctx.render) return;
     renderScene(ctx, s, buf, ctx.beams && s.flag === 'i');
   },
   skip(st, ev, ctx) {                                        // scene time (0x4fc7); the loop restarts at the first picture past the end
     const t = (ctx.frame - st.start) * (st.speed * CENTI);
-    if (t >= st.scene.duration - 0.5) { st.start = ctx.frame; return 0; }
-    return Math.fround(t);
+    const over = t >= st.scene.duration - 0.5; if (over) st.start = ctx.frame;
+    st.scene.now = f32((over ? 0 : f32(t)) + st.offset);
   },
 });
 

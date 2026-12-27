@@ -25,7 +25,7 @@ const exprs = (s) => String(s).trim().split(/\s+/);   // the original does sscan
 // The sample is read from the very same buffer which is being updated, the four quadrants are walked outward
 // from the centre, so a pixel samples a neighbour that was *already* updated in this pass: streaks propagate.
 export function radialBlurKernel(data, cx, cy, strength, step, work) {
-  const W = 320, H = 200;
+  const W = 320, H = 200, SIZE = W * H;                          // the picture is followed by four bytes 255 in the original's memory (its heap's end mark), and they are read
   cx = f32(cx); cy = f32(cy); strength = f32(strength); step = f32(step);
   const stepY = f32(step * (5 / 6));           // 0x6fe3: fmul qword [0xb6c60] (=0.8333) then stored as float
   const xt = work.xt, yt = work.yt, att = work.att;
@@ -42,7 +42,7 @@ export function radialBlurKernel(data, cx, cy, strength, step, work) {
       for (let x = xFrom; xDir < 0 ? x >= xEnd : x < xEnd; x += xDir) {
         const tx = xt[x], fx = tx & 63;
         const p = row + x + dy + (tx >> 6);
-        const a = data[p], b = data[p + 1], c = data[p + W], d = data[p + W + 1];
+        const a = data[p], b = data[p + 1], c = p + W < SIZE ? data[p + W] : 255, d = p + W + 1 < SIZE ? data[p + W + 1] : 255;
         // three linear interpolations, each "a + trunc((b-a)*f/64)" (table at 0x102324 built by 0x70fc)
         const va = a + (((c - a) * fy) / 64 | 0);
         const vb = b + (((d - b) * fy) / 64 | 0);
@@ -56,7 +56,7 @@ export function radialBlurKernel(data, cx, cy, strength, step, work) {
   pass(cyi, -1, cxi - 1, -1, 0); pass(cyi, -1, cxi, 1, W);
   pass(cyi + 1, 1, cxi - 1, -1, 0); pass(cyi + 1, 1, cxi, 1, W);
   // 0x70d5: the seam left of the centre column (unclamped ftol(cx)) is smoothed: p[x-1] = (p[x] + p[x-2]) >> 1, all 200 rows
-  for (let y = 0, p = cx0; y < H; y++, p += W) if (p >= 2 && p < W * H) data[p - 1] = (data[p] + data[p - 2]) >> 1;
+  for (let y = 0, p = cx0; y < H; y++, p += W) if (p >= 2 && p <= SIZE) data[p - 1] = ((p < SIZE ? data[p] : 255) + data[p - 2]) >> 1;
 }
 
 FX.register('radialblur', {

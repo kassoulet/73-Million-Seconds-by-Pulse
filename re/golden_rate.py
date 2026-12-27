@@ -39,7 +39,7 @@ FIRE=sorted({x-d for x in FIRE for d in (0,1)})       # also the picture before:
 K=[FROM]; f=[None]; n=[0]
 def start():
     k=K[0]; checkpoint(k)
-    if k<0 or not W or k>=W[0][0]-lead or 6180<=k<7425 or 9443<=k<13211: K[0]+=1       # 6182-7424: the flare particles draw random numbers at every picture, echo4 and echo6 use what follows; from 9445 on these two add up their turn and texture scroll picture by picture in float32
+    if k<0 or not W or k>=W[0][0]-lead or 6180<=k<7425 or 9443<=k: K[0]+=1       # 6182-7424: the flare particles draw random numbers at every picture, echo4 and echo6 use what follows; from 9445 on these two add up their turn and texture scroll picture by picture in float32, and so does reebok with its six phases
     else: K[0]=min([k+step,max(k+1,W[0][0]-lead)]+[x for x in FIRE if x>k][:1])
     setclock(K[0]/rate)
 def present():

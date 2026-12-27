@@ -25,8 +25,8 @@ export function blitBuf(src, dst) {
   if (src.bpp === dst.bpp) { dst.data.set(src.data); return; }
   convert(src, dst);
 }
-// The original goes through its video library's converters.  32 -> 8 bit: a quarter of red, half of green, a quarter of blue, each cut off
-// (exact on every pixel of the pictures compared with tools/cmp-events.mjs; the converter itself was not disassembled).  8 -> 32 bit: grey.
+// The original goes through its video library's converters.  32 -> 8 bit (0xac5c5, four pixels at a time at 0xac627): a quarter of red, half of green,
+// a quarter of blue, each cut off.  8 -> 32 bit: grey.
 const grey = (c) => ((c >> 18) & 63) + ((c >> 9) & 127) + ((c >> 2) & 63);
 function convert(src, dst) {
   const n = src.w * src.h, s = src.data, d = dst.data, sb = src.bpp, db = dst.bpp;

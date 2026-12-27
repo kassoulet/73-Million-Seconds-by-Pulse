@@ -1,5 +1,5 @@
 """The original's 3D scenes opened up: what it has in memory while it draws given pictures (offline reference for tools/cmp-scene.mjs).
-usage: python3 scene_dump.py OUT K[,K..]      K = picture numbers (25175000/359200 per second); about 10 s + 0.2 s per 35 pictures
+usage: python3 scene_dump.py OUT K[,K..]      K = picture numbers (25175000/359200 per second); about 10 s + 0.2 s per 35 pictures; CKIN=file.ck starts at a checkpoint of golden_rate.py
 Writes OUT.json: per scene call the camera record, lights, objects (matrices, corners in object and camera space, normals, texture coordinates,
 faces, materials with texture, palette and blend table) and every call of the triangle fillers 0x612fc / 0x6f75c, and OUT.<k>.<call>.pre / .buf (the
 target buffer before and after the call), OUT.<k>.<buffer> (the SCREEN* buffers at the end of the picture)."""
@@ -10,7 +10,7 @@ OUT=os.path.abspath(sys.argv[1]); KS=sorted(int(x) for x in sys.argv[2].split(',
 sys.argv=['x',os.path.dirname(OUT),repr(25175000/359200)]; exec(src)
 TIMES_=TIMES; step=35
 FIRE=sorted({math.ceil(TIMES[int(m[1])][int(m[2])]*rate-1e-6) for m in re.finditer(r'^\s*(\d+)\s+(\d+)\s+\S',open(H+'/../docs/assets/script.unr',encoding='latin1').read(),re.M)})
-K=[-1]; res=[]; cur=[None]; todo=list(KS)
+K=[FROM]; res=[]; cur=[None]; todo=list(KS)
 rd=lambda a,n: bytes(mu.mem_read(a,n)); u32=lambda a: struct.unpack('<I',rd(a,4))[0]
 def start():
     k=K[0]
@@ -56,7 +56,7 @@ def buf16():             # 0x2bc31: all polygons drawn
 H_=[(0x364,start),(0x749d,present),(0x2b21f,scene_pre),(0x2b3df,scene_in),(0x2b3df,scene_mid),(0x2bc31,buf16)]+([(x,filler(x)) for x in (0x612fc,0x6f75c,0x617f0)] if FILLS else [])
 for a,fn in H_: mu.hook_add(UC_HOOK_CODE,lambda uc,x,y,_,fn=fn:fn(),begin=B+a,end=B+a)
 E.w('ESP',st['regs']['ESP'])
-try: mu.emu_start(B+0x7318,0)
+try: mu.emu_start(B+ENTRY,0)
 except Exception as e: print('ERR',e,hex(E.ireg('EIP')))
 out=[]
 for c in res:
