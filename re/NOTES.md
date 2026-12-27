@@ -114,7 +114,7 @@ Pipeline: 0xe3c7 -> 0x4fa0 (time, tracks) -> 0x2b21f (render): objects 0x5852a, 
 * No picture code changed.
 
 ## Music where the picture is, and a wrong row table (2026-12-27, evening)
-* Player: `docs/js/playclock.js` + `setPosAt` (same files as in the other ports) instead of `setPos` and a picture clock running up to 10 % off. Numbers in the README, `node tools/musictest.mjs`. From the first moment after a jump (0.25 s recorded, no pause first; busy machine): new -6.9 to +1.4 ms, old -20.8 to +12.0.
+* Player: `docs/js/playclock.js` + `setPosAt` (same files as in the other ports) instead of `setPos` and a picture clock running up to 10 % off. Numbers in the README, `node tools/musictest.mjs`. From the first moment after a jump (0.25 s recorded, no pause first; busy machine, two runs): new -6.9 to +1.4 ms, old -20.8 to +79.7.
 * **Row table wrong**: `xmtime.js` skips 4 bytes in a cell without the packing flag (the note byte is already read: instrument and volume are 2). D00 is at order 0 row 47 and order 1 row 37 (and order 8 row 15), the walker finds 45, 36 and 15. libopenmpt played in node against the table: +122.7 ms at 0:47, +242.7 at 1:0,
   +362.7 from 2:0 to the end; with `q += 2` 2.7 ms at every one of 2214 rows (one block of 128 samples). `xm_times.json` comes from the same walker (order 34 row 30 at 253.56 in both).
 * Checked against `73_million_seconds.mpg`: onsets of its sound matched to a rendering of the module, changes of its mean brightness to the port's, stretches of 18 s from 2 to 236 s: picture minus sound 0.340 to 0.440 s in 13 of 14 (the 14th, from 74 s: sound not found, 1.965). The sound's likeness is low (0.06 to 0.28) but its delay grows evenly from 0.53 to 0.80 s; the picture's is 0.18 to 0.99.

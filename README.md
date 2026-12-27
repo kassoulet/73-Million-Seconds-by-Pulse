@@ -129,7 +129,7 @@ The window at 2.3 s (pictures 160 to 167) has 0 of 8, mean error 3.6: the record
 The states at 2852, 6098 and 9412 come from a run that leaps between script groups, the later ones from its continuation; where two stretches overlap the checksums are the same. Not compared: the last 11 pictures.
 
 **In Firefox** with the present player (2026-12-27, evening, `node tools/fftest.mjs`; other programs kept the machine at a load of 5 to 9): at 60 Hz, 15 places from 3 to 248 s, 55.4 to 60.3 refreshes/s, each with a new picture; on a simulated 144 Hz screen, 6 places from 9 to 250 s, 70.0 to 70.4 new pictures/s.
-Pause + jump gives the same picture as playing at all of them, slowest jump 235 ms, worst single picture 58 ms, page errors 0. The two paragraphs below were measured with the player before that.
+Pause + jump gives the same picture as playing at all of them, slowest jump 235 ms, worst single picture 58 ms, page errors 0. The low rates came with the load: at 3.0 and 55.5 s, where it was 55 to 58, the same player gave 59.7 to 60.1 with a load of 3, the old one 60.0 to 60.1. The two paragraphs below were measured with the player before that.
 
 **In Firefox**, the player before the music change (2026-12-27, headless, muted, load 2 to 4): at 60 Hz, 23 places from 3 to 255 s, 59.9 to 60.3 new pictures/s; on a simulated 144 Hz screen, 9 places from 9 to 250 s, 69.8 to 70.3.
 Worst single picture 27 ms at 60 Hz and 32 ms at 144; the clock was at most 19 ms off the audio (at 250 s); slowest jump 242 ms, pause + jump gives the same picture as playing at all of them. The denser test below is from 2026-12-26.
@@ -142,16 +142,16 @@ The music's position and the player's clock stay within 11 ms of each other as t
 
 libopenmpt goes to the next row when it is sent to a time; the player then let the picture run up to 10 % faster or slower until both agreed. Now the picture's time comes from the audio clock without its steps (`docs/js/playclock.js`), and the module starts at the picture's time to the sample (`setPosAt`, added to `docs/vendor/chiptune3/chiptune3.worklet.js`).
 
-| music minus picture, ms (Firefox, 48 kHz, 2026-12-27) | before | now |
+| music minus picture, ms (Firefox, 48 kHz, 2026-12-27) | before | now, two runs |
 |---|---|---|
-| played from the start | -12.3 | -2.8 |
-| after 8 jumps, from 0.4 s after each on | -13.7 to +16.7 | -2.9 to +2.2 |
-| after a pause | -6.4 | +6.4 |
-| after 20 s of playing | -9.7 | -1.1 |
-| played again from the end | -11.9 | -3.0 |
+| played from the start | -12.3 | -2.8, -0.2 |
+| after 8 jumps, from 0.4 s after each on | -13.7 to +16.7 | -2.9 to +2.2, -4.1 to +2.6 |
+| after a pause | -6.4 | +6.4, +1.7 |
+| after 20 s of playing | -9.7 | -1.1, -1.4 |
+| played again from the end | -11.9 | -3.0, -2.3 |
 
-`node tools/musictest.mjs` (headless, muted) records the samples the player really puts out, finds them again in an uninterrupted rendering of the module and compares them with the picture's time at every refresh; one run each. It fails on the old player (`WEB=DIR` serves another copy).
-Right after a jump (0.25 s recorded at once, with a load of 8 to 10 from other programs): before -20.8 to +12.0 ms, now -6.9 to +1.4.
+`node tools/musictest.mjs` (headless, muted) records the samples the player really puts out, finds them again in an uninterrupted rendering of the module and compares them with the picture's time at every refresh; the old player was run once. It fails on the old player (`WEB=DIR` serves another copy).
+Right after a jump (0.25 s recorded at once, two runs, with a load of 7 to 10 from other programs): before -20.8 to +79.7 ms, now -6.9 to +1.4.
 The pictures at the 8 jump times are the same as before (`--pictures`). Not checked: the delay of the sound card and the screen, 44.1 kHz, Chrome, the sound by ear.
 
 **Known fault, not corrected: from 5.5 s on every script event comes too early for the music, by 0.24 s and from 10 s on by 0.36 s.** The numbers above compare clocks; this one is about the table that says when each row of the module is played (`docs/js/xmtime.js`). It reads cells that are not packed with two bytes
