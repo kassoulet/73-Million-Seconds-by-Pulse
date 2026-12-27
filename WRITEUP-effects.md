@@ -13,28 +13,28 @@ quoted disassembly matches `re/rel0.bin`.
 * **The demo is a text file.** `script.unr` (in `73MIL.SEC`) is the whole show: `[order row] command ...` lines create buffers and *events* (effects). The engine runs
   every event each frame, in 4 layers, in insertion order. So the port is not a collection of hard-coded scenes but an engine (`engine.js`, `core.js`) that parses the same script,
   plus ~40 effect names implemented in five modules (`basic2d`, `feedback`, `scene3d`, `volumes`, `flares`).
-* **Time is the music.** `(order,row)` of `tour2.xm` is converted to seconds (`xmtime.js`, table `re/xm_times.json`); an event's `Frame` variable is
+* **Time is the music.** `(order,row)` of `tour2.xm` is converted to seconds (`xmtime.js`, the reference runs use the same table, `re/xm_times.json`; `tools/rowtest.mjs` checks all 2214 rows against libopenmpt); an event's `Frame` variable is
   *centiseconds since the event was added* (`ctx.frame` = absolute centiseconds). Expressions in the script such as `1.0-clip10(Frame*0.003)` are compiled by the port's `compileExpr`
   (the original: compile at 0x505f8, evaluate at 0x50760; functions sin cos tan asin acos atan fabs sqrt sqr floor ceil clip10 clip11 clip).
 * **Two kinds of buffers:** 8 bit buffers hold palette indices and only become colour through a separate `palette` effect (8 -> 32 bit); 32 bit buffers are `0x00RRGGBB`;
   16 bit is used once, for delta coding (aziz1, section 3).
 
-### Where the effects are used (script order:row, times as quoted in the notes)
+### Where the effects are used (script order:row, times from the corrected row table)
 
 | order:row | what the script runs |
 |---|---|
 | 0:00 - 6:00 | `scene aziz1.lwe` into `SCREEN16` (light beams) + `interpolator` + `lowpass` + `palette medusa.pal`, `scene aziz2.lwe` (translucent bubbles), fades, 2 `radialblur` runs (3:05, 3:50) |
-| 5:00 - 7:00 (33 - 48 s) | `playrgbani nebar.ani` (40 frames, 7 fps) lowpassed and added over the scene |
-| 7:00 - 11:48 (48 - 79 s) | `scene vol.lwe` + `lowpass` + `radialblur`, kicked by `controlfloat` values on the beat |
-| 11:50 - 12:60 (79 - 85 s) | `parasite` (two layers: `SCREEN3`, `PULSE`) |
-| 12:60 - 15:16 (88 - 106 s) | `scene smoke.exp` + `setupflares` + 5 x `flareparticles` + `radialblur` + `blit` + `blend` with `TLO` |
-| 15 - 17 (106 - 121 s) | `volume3D` / `metaballs` / `plasma1volume` / `morphvolume` / `mulvolume` -> `marchingcubes` into `box3.exp` |
-| 17:12 - 18:60 (121 - 134 s) | `echo` + `radialblur` + `palette green2.pal` |
-| 19 - 22 (135 - 165 s) | `echo6` + `lowpass 0.85` + `radialblur` |
-| 23 - 26 (165.5 - 188.5 s) | `echo4` + `matrix` + `lowpass` + two `palette`, `xfade` to the background |
-| 26 - 29 (188 - 211 s) | `scene obj1.lwe` + `displace247` + `colordistort` + `lowpass` + `radialblur` |
-| 29 - 32 (211.6 - 235 s) | `reebok` + `palette medusa.pal` |
-| 32:00 - 35:33 (about 245 - 262 s) | `scene box2.exp` with `renderoff`, `metaballs test2.mbs`, `volumesprites`, then `TheEnd` at 35:33 |
+| 5:00 - 7:00 (33.4 - 48.7 s) | `playrgbani nebar.ani` (40 frames, 7 fps) lowpassed and added over the scene |
+| 7:00 - 11:50 (48.7 - 79.7 s) | `scene vol.lwe` + `lowpass` + `radialblur`, kicked by `controlfloat` values on the beat |
+| 11:50 - 12:60 (79.7 - 88.6 s) | `parasite` (two layers: `SCREEN3`, `PULSE`) |
+| 12:60 - 15:16 (88.6 - 106.3 s) | `scene smoke.exp` + `setupflares` + 5 x `flareparticles` + `radialblur` + `blit` + `blend` with `TLO` |
+| 15:16 - 17:12 (106.3 - 121.2 s) | `volume3D` / `metaballs` / `plasma1volume` / `morphvolume` / `mulvolume` -> `marchingcubes` into `box3.exp` |
+| 17:12 - 18:60 (121.2 - 134.6 s) | `echo` + `radialblur` + `palette green2.pal` |
+| 19:00 - 22:60 (135.1 - 165.4 s) | `echo6` + `lowpass 0.85` + `radialblur` |
+| 23:00 - 26:00 (165.8 - 188.9 s) | `echo4` + `matrix` + `lowpass` + two `palette`, `xfade` to the background |
+| 26:00 - 29:00 (188.9 - 211.9 s) | `scene obj1.lwe` + `displace247` + `colordistort` + `lowpass` + `radialblur` |
+| 29:00 - 32:00 (211.9 - 235.0 s) | `reebok` + `palette medusa.pal` |
+| 32:00 - 35:33 (235.0 - 262.0 s) | `scene box2.exp` with `renderoff`, `metaballs test2.mbs`, `volumesprites`, then `TheEnd` at 35:33 |
 
 ## 1. Engine model
 
@@ -130,7 +130,7 @@ out = h1*A + h2*B + h3*tsA + h4*tdB;
 scanline fillers chosen from depth/shading/transparency. The demo uses two: the textured alpha-blended `0x6f75c` for 32 bit scenes (environment mapping: the camera-space vertex normal selects the texel, `u = 128 + 127*n.x`, `v = 128 + 127*n.y`
 on `echo.png`/`echo2.png`) and the *beam* filler `0x612fc`.
 
-Scenes: `aziz1/aziz2` (0 - 40 s, speed 32, start frame 200): a 789-vertex bubble sphere that never moves, a light on a 12-key spline, a camera on 10 keys diving through it. `vol.lwe` (4 fps): 68 vertices, 34 triangles. `smoke.exp` (69 fps): a GeoSphere, a tunnel camera on 6 keys and
+Scenes: `aziz1/aziz2` (0 - 41 s, speed 32, start frame 200): a 789-vertex bubble sphere that never moves, a light on a 12-key spline, a camera on 10 keys diving through it. `vol.lwe` (4 fps): 68 vertices, 34 triangles. `smoke.exp` (69 fps): a GeoSphere, a tunnel camera on 6 keys and
 five lights used only for flares. `box3.exp` (50 fps) and `box2.exp` (40 fps): boxes whose geometry is replaced every frame by the marching cubes, or not drawn at all (`renderoff`). `obj1.lwe` (3 fps): 3352 vertices / 6696 triangles turning 720 degrees per 160 frames,
 with `displace247` pulsing the vertices: `v' = c + (v - c)(1 + 0.15 sin(|v-c|*1.27 + 0.015*Frame))`. `scene.lwe` is loaded and never played.
 
@@ -185,7 +185,7 @@ The original's zoom tables have one slot too few, so x=0 and y=0 read an uniniti
 
 ### echo4 and echo6 - an additive 3D object, then a smear (exact)
 
-Both share one small polygon pipeline. **echo4** (165.5 - 188.5 s): a cage of 3x6 square planes (at +-100, +-60, +-20 on each axis, 72 vertices, 36 triangles), rotated by three angles derived from the expression, pushed 500 units away and drawn *additively* with a perspective-correct texture mapper into a cleared 8 bit buffer. The texture is 2500 random soft blobs generated at start (via the unseeded `rand()`). Since addition commutes, no depth sorting is needed
+Both share one small polygon pipeline. **echo4** (165.8 - 188.9 s): a cage of 3x6 square planes (at +-100, +-60, +-20 on each axis, 72 vertices, 36 triangles), rotated by three angles derived from the expression, pushed 500 units away and drawn *additively* with a perspective-correct texture mapper into a cleared 8 bit buffer. The texture is 2500 random soft blobs generated at start (via the unseeded `rand()`). Since addition commutes, no depth sorting is needed
 (the original still files triangles in 4096 buckets). The expression `Frame*0.8` is not a value but a clock: only its change since the previous frame is used. The picture is then smeared so bright line crossings become glow trails:
 
 ```js
@@ -193,7 +193,7 @@ Both share one small polygon pipeline. **echo4** (165.5 - 188.5 s): a cage of 3x
 const v = buf[i] + T[p]; p = Math.min(255, v); buf[i] = p;
 ```
 
-The span rasteriser inverts 1/z only every 8 pixels and steps u,v linearly in between. **echo6** (134.8 - 165 s) uses the same pipeline on a sphere: an octahedron of radius 300 subdivided four times by an integer midpoint routine (1026 vertices, 2048 triangles), each vertex scaled radially by a sum of three sines of its own integer coordinates (the wobble):
+The span rasteriser inverts 1/z only every 8 pixels and steps u,v linearly in between. **echo6** (135.1 - 165.4 s) uses the same pipeline on a sphere: an octahedron of radius 300 subdivided four times by an integer midpoint routine (1026 vertices, 2048 triangles), each vertex scaled radially by a sum of three sines of its own integer coordinates (the wobble):
 
 ```js
 const t1 = Math.sin((x|0)/D + P ) * 0.3 + 2/3;
@@ -228,7 +228,7 @@ The 40-frame 320x180 `nebar` animation plays at 7 fps; the shown picture is the 
 
 ### flareparticles / setupflares (blitter bit-exact on tested sprites)
 
-88 - 106 s: each of five lights of `smoke.exp` owns an event with 100 particles. A particle is born on the moving light, drifts with a random velocity, grows 0 -> 200 -> 300 units while fading `0.2 -> 0.01`, and is reborn. Each particle is a screen-aligned square, texture-mapped with the 128x128 `flare2` picture and added to the 8 bit buffer through a 256-row intensity table `(texel*intensity)>>8`.
+88.6 - 106.3 s: each of five lights of `smoke.exp` owns an event with 100 particles. A particle is born on the moving light, drifts with a random velocity, grows 0 -> 200 -> 300 units while fading `0.2 -> 0.01`, and is reborn. Each particle is a screen-aligned square, texture-mapped with the 128x128 `flare2` picture and added to the 8 bit buffer through a 256-row intensity table `(texel*intensity)>>8`.
 
 ```js
 if (age > l1) { t = (age-l1)/l2; size = (p38-p34)*t+p34; inten = (p44-p40)*t+p40; }
@@ -246,7 +246,7 @@ A *volume* is a named block of 4096 floats (index `x + 16y + 256z`). The script 
 * **plasma1volume:** `v = a + b*sin(r + 0.02*Frame)`, r = distance from the cube centre; distances tabulated once, only one octant (512 sines) is computed per frame and mirrored in x, y, z. In the script it is multiplied into the metaball field so the blobs get a travelling ripple.
 * **morphvolume** is `A*t + B*(1-t)` (the first source gets weight `t`), `fadevolume` with `-1` inverts the field.
 
-### marchingcubes (106 - 121 s, bit-identical on 9 test volumes)
+### marchingcubes (106.3 - 121.2 s, bit-identical on 9 test volumes)
 
 The 16^3 field is polygonised each frame at iso-level 0.5 (`jabole box02 OurVolume 1 0.5`) straight into the mesh of a loaded `.exp` object (vertices, normals, triangle list replaced; the polygons keep the material of the first original polygon). For each sample the three edges toward the lower neighbours are tested, vertices are placed by linear interpolation, and the **normal** is the interpolated central-difference gradient normalised with a table-driven `1/sqrt`. Triangles come from the classic 256-case table. Limits in the original: 4000 polygons and 12288 vertices per object, with no overflow check.
 A second pass with `fadevolume -1` produces the negative lobes into `box01`.
@@ -258,7 +258,7 @@ const cs = (m << 4) | mask[s];
 for (const e of TRI[cs]) out[n++] = e + (s - 273);
 ```
 
-### volumesprites (245 - 262 s, blitter bit-identical on 8 sprites)
+### volumesprites (235.0 - 262.0 s, blitter bit-identical on 8 sprites)
 
 The last scene draws no polygons (`renderoff`). For each voxel with `35*value >= 1` (clamped to 120), the voxel position inside the bounding box of `box01` is transformed with the scene camera and drawn as a square of `35*value*150/z` pixels (skipped under 3.5), additively, with a palette ramp `pal[i] = i/160 * colour * 256`.
 The texture and the colour are those of the scene's own light `f2.Omni01` (`flare2`, colour 97 141 126, hence teal star sprites). The field lies in the object's own axes: `box01` was modelled standing on its base and then turned by 90 degrees.
@@ -278,6 +278,7 @@ The two end rotations (`box2.exp`, `box3.exp`) were read from memory.
 | 3D transforms / animation | camera, corners and normals equal to the original's memory bit by bit in the 9 pictures compared (since 2026-12-27) |
 | aziz1 shadow-volume beams | 0 of 64000 values differ in the 6 pictures compared |
 | 8 bit `smoke.exp` scene | draws nothing, as the original |
-| 32 bit scenes `aziz2`, `box3` | 0 of 64000 pixels differ in the 8 pictures compared; `vol`, `obj1`, `box2`: see the windows in `README.md` |
+| 32 bit scenes `aziz2`, `box3` | 0 of 64000 pixels differ in the 8 pictures compared; `vol`, `obj1`, `box2`: see the next line |
+| whole demo | 18347 of 18359 pictures equal the original's (checksums, 2026-12-27); in the other 12 one sprite reads the memory behind its texture, see `README.md` |
 
 The golden harness renders at 0.2 s per frame and can only be started from t=0 (the script consumes one command per frame) or with the `COARSE` fast-forward; feedback effects therefore need a warm-up (`render.mjs --warm=1.5`) before a frame can be compared at an arbitrary time.

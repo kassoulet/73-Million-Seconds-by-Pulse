@@ -1,6 +1,6 @@
 <section class="fx" id="fx-volumes-marchingcubes">
 <h3>marchingcubes &mdash; polygonising a 16&times;16&times;16 field every frame</h3>
-<p>The cube sequence of the demo (about 106&ndash;121 s) is a real-time <em>marching cubes</em> surface. A scalar field of 16&times;16&times;16 floats
+<p>The cube sequence of the demo (106.3&ndash;121.2 s) is a real-time <em>marching cubes</em> surface. A scalar field of 16&times;16&times;16 floats
 (see <code>metaballs</code>, <code>morphvolume</code>, <code>plasma1volume</code>) is turned into triangles with the iso-level
 <code>0.5</code>, and the triangles are poured straight into the mesh of an object of the loaded <code>.exp</code> scene
 (<code>jabole box02 OurVolume 1 0.5</code> = scene, object, volume, smooth-shading flag, threshold expression).
@@ -111,7 +111,7 @@ for (const e of TRI[cs]) out[n++] = e + (s - 273);   // 273 = 256+16+1 = slot of
 </pre>
 <dl class="facts">
 <dt>script</dt><dd><code>marchingcubes mtb9 {} {} {jabole box02 OurVolume 1 0.5}</code>, then <code>fadevolume OurVolume OurVolume -1</code> and a second pass for <code>box01</code> (the negative lobes of the field), layer 1</dd>
-<dt>time</dt><dd>order 15&ndash;17, about 106&ndash;121 s</dd>
+<dt>time</dt><dd>order 15&ndash;17, 106.3&ndash;121.2 s</dd>
 <dt>code</dt><dd>init <code>0x17a7a</code>, run <code>0x17ce3</code>, mesh set-up <code>0x166a8</code>, polygoniser <code>0x57c98</code>, gradient <code>0x581f2</code>, tables <code>0xbda50</code> / <code>0xc1a58</code></dd>
 <dt>limits</dt><dd>4000 polygons (<code>0xfa0</code>) and 12288 vertices (3&times;4096) per object; the original does not check for overflow</dd>
 <dt>port</dt><dd>bit-identical to the original on 9 test volumes (triangle lists, vertex positions, normals, face normals), see <code>docs/js/fx/volumes.js</code></dd>

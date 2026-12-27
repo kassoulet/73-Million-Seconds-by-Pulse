@@ -62,7 +62,7 @@ for (let i = 0; i &lt; 256; i++) { tabA[i] = ftol(i*inv) &amp; 255; tabB[i] = ft
 <dl class="facts">
 <dt>script</dt><dd><code>playrgbani name {} {SCREEN2} {nebar.ani 320 180 10 0 39 1 7.0}</code> = file, width, height, y offset, first frame, last frame, loop, frames per second (sscanf "%s %d %d %d %d %d %d %f")</dd>
 <dt>buffers</dt><dd>no input; output 32 bit 320x200 (the original aborts with "no such depth" otherwise)</dd>
-<dt>timeline</dt><dd>order 5 - 7 (t = 33 - 48 s), then lowpass, blend onto the 3D scene</dd>
+<dt>timeline</dt><dd>order 5 - 7 (t = 33.4 - 48.7 s), then lowpass, blend onto the 3D scene</dd>
 <dt>original</dt><dd>init 0xf96c, run 0xfa5f, free 0xfce9; blend 0x4f601 / table patch 0x4f5d8. The script line <code>loadanim nebar.ani</code> is commented out, the engine finds the animation by name in a global table (0x10b350) anyway</dd>
 <dt>verified</dt><dd>5 consecutive frames of the original: all 64000 pixels identical (including the 3 stray rows below the animation which the original leaves untouched)</dd>
 </dl>

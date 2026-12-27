@@ -123,10 +123,10 @@ million seconds (pULSe, 1998) - effects, engine and scenes</a>
 <li><a href="#0-at-a-glance" id="toc-0-at-a-glance">0. At a glance</a>
 <ul>
 <li><a
-href="#where-the-effects-are-used-script-orderrow-times-as-quoted-in-the-notes"
-id="toc-where-the-effects-are-used-script-orderrow-times-as-quoted-in-the-notes">Where
-the effects are used (script order:row, times as quoted in the
-notes)</a></li>
+href="#where-the-effects-are-used-script-orderrow-times-from-the-corrected-row-table"
+id="toc-where-the-effects-are-used-script-orderrow-times-from-the-corrected-row-table">Where
+the effects are used (script order:row, times from the corrected row
+table)</a></li>
 </ul></li>
 <li><a href="#1-engine-model" id="toc-1-engine-model">1. Engine
 model</a></li>
@@ -197,13 +197,14 @@ id="toc-flareparticles--setupflares-blitter-bit-exact-on-tested-sprites">flarepa
 <li><a href="#the-volume-system-16x16x16-float-fields"
 id="toc-the-volume-system-16x16x16-float-fields">The volume system
 (16x16x16 float fields)</a></li>
-<li><a href="#marchingcubes-106---121-s-bit-identical-on-9-test-volumes"
-id="toc-marchingcubes-106---121-s-bit-identical-on-9-test-volumes">marchingcubes
-(106 - 121 s, bit-identical on 9 test volumes)</a></li>
 <li><a
-href="#volumesprites-245---262-s-blitter-bit-identical-on-8-sprites"
-id="toc-volumesprites-245---262-s-blitter-bit-identical-on-8-sprites">volumesprites
-(245 - 262 s, blitter bit-identical on 8 sprites)</a></li>
+href="#marchingcubes-1063---1212-s-bit-identical-on-9-test-volumes"
+id="toc-marchingcubes-1063---1212-s-bit-identical-on-9-test-volumes">marchingcubes
+(106.3 - 121.2 s, bit-identical on 9 test volumes)</a></li>
+<li><a
+href="#volumesprites-2350---2620-s-blitter-bit-identical-on-8-sprites"
+id="toc-volumesprites-2350---2620-s-blitter-bit-identical-on-8-sprites">volumesprites
+(235.0 - 262.0 s, blitter bit-identical on 8 sprites)</a></li>
 </ul></li>
 <li><a href="#6-what-is-exact-what-is-not-summary"
 id="toc-6-what-is-exact-what-is-not-summary">6. What is exact, what is
@@ -246,22 +247,23 @@ implemented in five modules (<code>basic2d</code>,
 <code>flares</code>).</li>
 <li><strong>Time is the music.</strong> <code>(order,row)</code> of
 <code>tour2.xm</code> is converted to seconds (<code>xmtime.js</code>,
-table <code>re/xm_times.json</code>); an event's <code>Frame</code>
-variable is <em>centiseconds since the event was added</em>
-(<code>ctx.frame</code> = absolute centiseconds). Expressions in the
-script such as <code>1.0-clip10(Frame*0.003)</code> are compiled by the
-port's <code>compileExpr</code> (the original: compile at 0x505f8,
-evaluate at 0x50760; functions sin cos tan asin acos atan fabs sqrt sqr
-floor ceil clip10 clip11 clip).</li>
+the reference runs use the same table, <code>re/xm_times.json</code>;
+<code>tools/rowtest.mjs</code> checks all 2214 rows against libopenmpt);
+an event's <code>Frame</code> variable is <em>centiseconds since the
+event was added</em> (<code>ctx.frame</code> = absolute centiseconds).
+Expressions in the script such as <code>1.0-clip10(Frame*0.003)</code>
+are compiled by the port's <code>compileExpr</code> (the original:
+compile at 0x505f8, evaluate at 0x50760; functions sin cos tan asin acos
+atan fabs sqrt sqr floor ceil clip10 clip11 clip).</li>
 <li><strong>Two kinds of buffers:</strong> 8 bit buffers hold palette
 indices and only become colour through a separate <code>palette</code>
 effect (8 -&gt; 32 bit); 32 bit buffers are <code>0x00RRGGBB</code>; 16
 bit is used once, for delta coding (aziz1, section 3).</li>
 </ul>
 <h3
-id="where-the-effects-are-used-script-orderrow-times-as-quoted-in-the-notes">Where
-the effects are used (script order:row, times as quoted in the
-notes)</h3>
+id="where-the-effects-are-used-script-orderrow-times-from-the-corrected-row-table">Where
+the effects are used (script order:row, times from the corrected row
+table)</h3>
 <table>
 <thead>
 <tr>
@@ -279,61 +281,61 @@ beams) + <code>interpolator</code> + <code>lowpass</code> +
 3:50)</td>
 </tr>
 <tr>
-<td>5:00 - 7:00 (33 - 48 s)</td>
+<td>5:00 - 7:00 (33.4 - 48.7 s)</td>
 <td><code>playrgbani nebar.ani</code> (40 frames, 7 fps) lowpassed and
 added over the scene</td>
 </tr>
 <tr>
-<td>7:00 - 11:48 (48 - 79 s)</td>
+<td>7:00 - 11:50 (48.7 - 79.7 s)</td>
 <td><code>scene vol.lwe</code> + <code>lowpass</code> +
 <code>radialblur</code>, kicked by <code>controlfloat</code> values on
 the beat</td>
 </tr>
 <tr>
-<td>11:50 - 12:60 (79 - 85 s)</td>
+<td>11:50 - 12:60 (79.7 - 88.6 s)</td>
 <td><code>parasite</code> (two layers: <code>SCREEN3</code>,
 <code>PULSE</code>)</td>
 </tr>
 <tr>
-<td>12:60 - 15:16 (88 - 106 s)</td>
+<td>12:60 - 15:16 (88.6 - 106.3 s)</td>
 <td><code>scene smoke.exp</code> + <code>setupflares</code> + 5 x
 <code>flareparticles</code> + <code>radialblur</code> +
 <code>blit</code> + <code>blend</code> with <code>TLO</code></td>
 </tr>
 <tr>
-<td>15 - 17 (106 - 121 s)</td>
+<td>15:16 - 17:12 (106.3 - 121.2 s)</td>
 <td><code>volume3D</code> / <code>metaballs</code> /
 <code>plasma1volume</code> / <code>morphvolume</code> /
 <code>mulvolume</code> -&gt; <code>marchingcubes</code> into
 <code>box3.exp</code></td>
 </tr>
 <tr>
-<td>17:12 - 18:60 (121 - 134 s)</td>
+<td>17:12 - 18:60 (121.2 - 134.6 s)</td>
 <td><code>echo</code> + <code>radialblur</code> +
 <code>palette green2.pal</code></td>
 </tr>
 <tr>
-<td>19 - 22 (135 - 165 s)</td>
+<td>19:00 - 22:60 (135.1 - 165.4 s)</td>
 <td><code>echo6</code> + <code>lowpass 0.85</code> +
 <code>radialblur</code></td>
 </tr>
 <tr>
-<td>23 - 26 (165.5 - 188.5 s)</td>
+<td>23:00 - 26:00 (165.8 - 188.9 s)</td>
 <td><code>echo4</code> + <code>matrix</code> + <code>lowpass</code> +
 two <code>palette</code>, <code>xfade</code> to the background</td>
 </tr>
 <tr>
-<td>26 - 29 (188 - 211 s)</td>
+<td>26:00 - 29:00 (188.9 - 211.9 s)</td>
 <td><code>scene obj1.lwe</code> + <code>displace247</code> +
 <code>colordistort</code> + <code>lowpass</code> +
 <code>radialblur</code></td>
 </tr>
 <tr>
-<td>29 - 32 (211.6 - 235 s)</td>
+<td>29:00 - 32:00 (211.9 - 235.0 s)</td>
 <td><code>reebok</code> + <code>palette medusa.pal</code></td>
 </tr>
 <tr>
-<td>32:00 - 35:33 (about 245 - 262 s)</td>
+<td>32:00 - 35:33 (235.0 - 262.0 s)</td>
 <td><code>scene box2.exp</code> with <code>renderoff</code>,
 <code>metaballs test2.mbs</code>, <code>volumesprites</code>, then
 <code>TheEnd</code> at 35:33</td>
@@ -486,7 +488,7 @@ selects the texel, <code>u = 128 + 127*n.x</code>,
 <code>v = 128 + 127*n.y</code> on
 <code>echo.png</code>/<code>echo2.png</code>) and the <em>beam</em>
 filler <code>0x612fc</code>.</p>
-<p>Scenes: <code>aziz1/aziz2</code> (0 - 40 s, speed 32, start frame
+<p>Scenes: <code>aziz1/aziz2</code> (0 - 41 s, speed 32, start frame
 200): a 789-vertex bubble sphere that never moves, a light on a 12-key
 spline, a camera on 10 keys diving through it. <code>vol.lwe</code> (4
 fps): 68 vertices, 34 triangles. <code>smoke.exp</code> (69 fps): a
@@ -595,8 +597,8 @@ an uninitialised slot (zero): the first row and column sample from
 <h3
 id="echo4-and-echo6---an-additive-3d-object-then-a-smear-exact">echo4
 and echo6 - an additive 3D object, then a smear (exact)</h3>
-<p>Both share one small polygon pipeline. <strong>echo4</strong> (165.5
-- 188.5 s): a cage of 3x6 square planes (at +-100, +-60, +-20 on each
+<p>Both share one small polygon pipeline. <strong>echo4</strong> (165.8
+- 188.9 s): a cage of 3x6 square planes (at +-100, +-60, +-20 on each
 axis, 72 vertices, 36 triangles), rotated by three angles derived from
 the expression, pushed 500 units away and drawn <em>additively</em> with
 a perspective-correct texture mapper into a cleared 8 bit buffer. The
@@ -609,7 +611,7 @@ bright line crossings become glow trails:</p>
 <div class="sourceCode" id="cb7"><pre class="sourceCode js"><code class="sourceCode javascript"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="co">// glow smear: out = sat(in + round(0.65*previous out)), first along rows then down columns</span></span>
 <span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> v <span class="op">=</span> buf[i] <span class="op">+</span> T[p]<span class="op">;</span> p <span class="op">=</span> <span class="bu">Math</span><span class="op">.</span><span class="fu">min</span>(<span class="dv">255</span><span class="op">,</span> v)<span class="op">;</span> buf[i] <span class="op">=</span> p<span class="op">;</span></span></code></pre></div>
 <p>The span rasteriser inverts 1/z only every 8 pixels and steps u,v
-linearly in between. <strong>echo6</strong> (134.8 - 165 s) uses the
+linearly in between. <strong>echo6</strong> (135.1 - 165.4 s) uses the
 same pipeline on a sphere: an octahedron of radius 300 subdivided four
 times by an integer midpoint routine (1026 vertices, 2048 triangles),
 each vertex scaled radially by a sum of three sines of its own integer
@@ -675,7 +677,7 @@ sheet.</p>
 <h3
 id="flareparticles--setupflares-blitter-bit-exact-on-tested-sprites">flareparticles
 / setupflares (blitter bit-exact on tested sprites)</h3>
-<p>88 - 106 s: each of five lights of <code>smoke.exp</code> owns an
+<p>88.6 - 106.3 s: each of five lights of <code>smoke.exp</code> owns an
 event with 100 particles. A particle is born on the moving light, drifts
 with a random velocity, grows 0 -&gt; 200 -&gt; 300 units while fading
 <code>0.2 -&gt; 0.01</code>, and is reborn. Each particle is a
@@ -721,8 +723,8 @@ first source gets weight <code>t</code>), <code>fadevolume</code> with
 <code>-1</code> inverts the field.</li>
 </ul>
 <h3
-id="marchingcubes-106---121-s-bit-identical-on-9-test-volumes">marchingcubes
-(106 - 121 s, bit-identical on 9 test volumes)</h3>
+id="marchingcubes-1063---1212-s-bit-identical-on-9-test-volumes">marchingcubes
+(106.3 - 121.2 s, bit-identical on 9 test volumes)</h3>
 <p>The 16^3 field is polygonised each frame at iso-level 0.5
 (<code>jabole box02 OurVolume 1 0.5</code>) straight into the mesh of a
 loaded <code>.exp</code> object (vertices, normals, triangle list
@@ -741,8 +743,8 @@ class="sourceCode js"><code class="sourceCode javascript"><span id="cb11-1"><a h
 <span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> cs <span class="op">=</span> (m <span class="op">&lt;&lt;</span> <span class="dv">4</span>) <span class="op">|</span> mask[s]<span class="op">;</span></span>
 <span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> (<span class="kw">const</span> e <span class="kw">of</span> TRI[cs]) out[n<span class="op">++</span>] <span class="op">=</span> e <span class="op">+</span> (s <span class="op">-</span> <span class="dv">273</span>)<span class="op">;</span></span></code></pre></div>
 <h3
-id="volumesprites-245---262-s-blitter-bit-identical-on-8-sprites">volumesprites
-(245 - 262 s, blitter bit-identical on 8 sprites)</h3>
+id="volumesprites-2350---2620-s-blitter-bit-identical-on-8-sprites">volumesprites
+(235.0 - 262.0 s, blitter bit-identical on 8 sprites)</h3>
 <p>The last scene draws no polygons (<code>renderoff</code>). For each
 voxel with <code>35*value &gt;= 1</code> (clamped to 120), the voxel
 position inside the bounding box of <code>box01</code> is transformed
@@ -809,8 +811,14 @@ bit in the 9 pictures compared (since 2026-12-27)</td>
 <tr>
 <td>32 bit scenes <code>aziz2</code>, <code>box3</code></td>
 <td>0 of 64000 pixels differ in the 8 pictures compared;
-<code>vol</code>, <code>obj1</code>, <code>box2</code>: see the windows
-in <code>README.md</code></td>
+<code>vol</code>, <code>obj1</code>, <code>box2</code>: see the next
+line</td>
+</tr>
+<tr>
+<td>whole demo</td>
+<td>18347 of 18359 pictures equal the original's (checksums,
+2026-12-27); in the other 12 one sprite reads the memory behind its
+texture, see <code>README.md</code></td>
 </tr>
 </tbody>
 </table>

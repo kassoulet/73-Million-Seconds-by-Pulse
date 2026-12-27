@@ -1,6 +1,6 @@
 <section class="fx" id="fx-flares">
 <h3>Lens-flare particles (setupflares / flareparticles)</h3>
-<p>Between about 88 s and 106 s a cloud of soft glowing blobs streams along the camera path of <code>smoke.exp</code>. Every one of the five lights of that scene
+<p>Between 88.6 s and 106.3 s a cloud of soft glowing blobs streams along the camera path of <code>smoke.exp</code>. Every one of the five lights of that scene
 (<code>f2.source</code> ... <code>f2.source04</code>) owns a <code>flareparticles</code> event with 100 particles. A particle is born on the (moving) light, drifts with a random
 velocity, grows from nothing to 200 and then 300 world units while it fades out, and is finally reborn. Nothing is a polygon: each particle is a screen-aligned
 square that is texture-mapped with the 128x128 greyscale <code>flare2</code> picture and <em>added</em> to an 8-bit buffer.</p>
@@ -81,7 +81,7 @@ const s = dst[p] + TABLE[tblBase + t]; dst[p++] = s &gt; 255 ? 255 : s;
 </pre>
 
 <dl class="facts">
-<dt>Script</dt><dd><code>setupflares naz1 {} {} {scena 2}</code>, then five <code>flareparticles nazN {} {SCREEN8} {scena 0 f2.sourceNN 100 30 370 0.6 0 0 200 300 0 0.2 0.01}</code>; followed by <code>radialblur</code>, <code>blit</code> to SCREEN, <code>blend</code> with TLO. Order 12 row 60 to order 15 row 16 (88.2 s to 106 s).</dd>
+<dt>Script</dt><dd><code>setupflares naz1 {} {} {scena 2}</code>, then five <code>flareparticles nazN {} {SCREEN8} {scena 0 f2.sourceNN 100 30 370 0.6 0 0 200 300 0 0.2 0.01}</code>; followed by <code>radialblur</code>, <code>blit</code> to SCREEN, <code>blend</code> with TLO. Order 12 row 60 to order 15 row 16 (88.6 s to 106.3 s).</dd>
 <dt>Parameters</dt><dd>scene event, camera, light, particle count (100), fade-in 30 cs, fade-out 370 cs, velocity range 0.6, life randomness 0, size 0 / 200 / 300, intensity 0 / 0.2 / 0.01.</dd>
 <dt>Buffers</dt><dd>8-bit SCREEN8 (320x200, palette applied later); textures flare1/flare2 = 128x128 8-bit PNG kept with a row stride of 256; table 256x256 bytes.</dd>
 <dt>Data</dt><dd>lights and camera come from smoke.exp (3D Studio style TCB spline tracks, animation speed 69 units/s). Particle record: 9 floats (36 bytes).</dd>

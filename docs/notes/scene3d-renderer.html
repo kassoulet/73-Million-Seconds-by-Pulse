@@ -49,7 +49,7 @@ itself (<code>0x2b874</code>); with that order and the clipping in camera space 
 2b935  fstp dword ptr [ebp - 0x140]
 </pre>
 <p>The 32-bit scenes (aziz2.lwe, vol.lwe, obj1.lwe, the boxes) are drawn with the textured filler. Their transparency is the surface byte <code>+0xa7</code> (<code>lwotr</code>: 255 = opaque, 57 = 22 %);
-0 to 9 of 64000 pixels differ in the pictures compared of aziz2
+all pictures of these scenes equal the original's (whole-demo comparison of 2026-12-27; the seven that differ in the box2 scene do so because of a sprite)
 (<code>tools/cmp-scene.mjs</code>). The 8-bit scene (smoke.exp into SCREEN8) draws nothing: the drawing loop only knows 16 and 32 bit buffers (<code>0x2bbdb</code>).</p>
 <dl class="facts">
 <dt>Original</dt><dd>render <code>0x4fa0</code>, sort + draw <code>0x2b21f</code>, setup <code>0x27b7c</code>, fillers <code>0x612fc</code> (beams), <code>0x6f75c</code> (textured alpha)</dd>

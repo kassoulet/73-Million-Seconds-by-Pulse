@@ -110,7 +110,7 @@ const v = buf[i] + T[p]; p = Math.min(255, v); buf[i] = p;</pre>
 <dl class="facts">
 <dt>script</dt><dd><code>echo4 plani {SCREEN8} {SCREEN8} {Frame*0.8}</code> after <code>fillbuffer</code> (the buffer is cleared every frame), followed by blit, matrix, lowpass and two palette effects</dd>
 <dt>buffers</dt><dd>8 bit 320x200, in/out (the original prints an error if it is not 320x200x8)</dd>
-<dt>timeline</dt><dd>order 23 - 26 (t = 165.5 - 188.5 s)</dd>
+<dt>timeline</dt><dd>order 23 - 26 (t = 165.8 - 188.9 s)</dd>
 <dt>original</dt><dd>init 0x1b71a (calls 0x5ab4d: geometry and the blob texture 0x14c770), run 0x1b7a8 -> 0x5ba3b; depth buckets 0x59ab8, draw 0x59f9c, clip 0x8a1fc/0x8a633/0x8a5c8/0x8a3d1, raster 0x8985d, smear 0x35e2c/0x35e82</dd>
 <dt>state</dt><dd>texture scroll global 0xc8a2c is shared with echo6 (echo6 runs before): the port keeps one shared value</dd>
 <dt>verified</dt><dd>pixel-exact vs the original: 4 consecutive frames (0 of 64000 bytes); the 3D pipeline alone against 300 random triangles incl. clipped and near-plane cases (0 differing pixels); texture generator 65536/65536 bytes; matrix routines bit-exact</dd>
