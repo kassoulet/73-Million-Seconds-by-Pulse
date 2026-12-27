@@ -29,6 +29,9 @@ def checkpoint(k):
     if k+1 in CKOUT: E.save_snapshot('%s%d.ck'%(os.environ['CKOUT'].split(':')[1],k+1))
 if os.environ.get('CKIN'):
     st=E.load_snapshot(os.environ['CKIN']); FROM=int(re.search(r'(\d+)\.ck$',os.environ['CKIN'])[1])-1; ENTRY=0x364
+pic=lambda o,r: math.ceil(TIMES[o][r]*rate-1e-6)        # the first picture at or after a row
+# stretches that must not be leapt over, from the script's rows: the flare particles draw random numbers at every picture, and echo6 and echo4 use what follows; these two add up their turn and texture scroll picture by picture in float32; so does reebok with its six phases
+HOLD=[(pic(12,60)-2,pic(15,16)),(pic(19,0)-2,pic(26,0)),(pic(29,0)-28,pic(32,0)+2)]; hold=lambda k: any(a<=k<b for a,b in HOLD)
 W=[]
 for a in sys.argv[3:]:
     s,c=a.split(':'); o,r=s[1:].split('.') if s[0]=='r' else (0,0)
@@ -40,7 +43,7 @@ K=[FROM]; f=[None]; n=[0]; HASH=open(os.environ['HASH'],'w') if os.environ.get('
 if HASH: import zlib,numpy as np
 def start():
     k=K[0]; checkpoint(k)
-    if k<0 or not W or HASH or k>=W[0][0]-lead or 6180<=k<7425 or 9443<=k<13211 or 14800<=k<16443: K[0]+=1       # 6182-7424: the flare particles draw random numbers at every picture, echo4 and echo6 use what follows; from 9445 on these two add up their turn and texture scroll picture by picture in float32; 14828-16442: so does reebok with its six phases
+    if k<0 or not W or HASH or k>=W[0][0]-lead or hold(k): K[0]+=1
     else: K[0]=min([k+step,max(k+1,W[0][0]-lead)]+[x for x in FIRE if x>k][:1])
     setclock(K[0]/rate)
 def present():

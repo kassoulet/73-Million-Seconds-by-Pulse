@@ -22,7 +22,7 @@ export function xmTimeline(buf) {
         if (f & 0x80) {
           if (f & 1) q++; if (f & 2) q++; if (f & 4) q++;
           if (f & 8) et = u8[q++]; if (f & 16) ep = u8[q++];
-        } else { q += 4; et = u8[q++]; ep = u8[q++]; }
+        } else { q += 2; et = u8[q++]; ep = u8[q++]; }                 // not packed: f was the note; instrument and volume are skipped
         row.push([et, ep]);
       }
       fx.push(row);
