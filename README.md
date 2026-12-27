@@ -1,5 +1,16 @@
 # 73 million seconds — JavaScript port
 
+<!-- screenshots -->
+<p align="center">
+<a href="https://kassoulet.github.io/73-Million-Seconds-by-Pulse/"><img src="figures/screenshots/1.webp" width="24%" alt="Screenshot 1"></a>
+<a href="https://kassoulet.github.io/73-Million-Seconds-by-Pulse/"><img src="figures/screenshots/2.webp" width="24%" alt="Screenshot 2"></a>
+<a href="https://kassoulet.github.io/73-Million-Seconds-by-Pulse/"><img src="figures/screenshots/3.webp" width="24%" alt="Screenshot 3"></a>
+<a href="https://kassoulet.github.io/73-Million-Seconds-by-Pulse/"><img src="figures/screenshots/4.webp" width="24%" alt="Screenshot 4"></a>
+</p>
+
+Pictures of the web port. [Play it in the browser](https://kassoulet.github.io/73-Million-Seconds-by-Pulse/).
+<!-- /screenshots -->
+
 A study port of **"73 million seconds"** (pULSe, 1998) — a DOS/4GW demo — re-implemented
 in plain JavaScript and runnable in the browser and in Node 22.
 
